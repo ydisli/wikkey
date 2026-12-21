@@ -125,10 +125,11 @@ needed. See the note on Windows under [Limits](#limits).
 ### iPad
 
 iPadOS does not let any app change what the keys of a hardware keyboard do. What Wikkey
-brings to the iPad is its own on-screen keyboard, which replaces the built-in one in every
-app: boards for several languages, and every key can be changed. It asks for no
-"Full Access" and has no network code. Build it with Xcode from [ipad/](ipad/); see
-[ipad/README.md](ipad/README.md).
+brings to the iPad and the iPhone is its own on-screen keyboard, which replaces the built-in
+one in every app: ten boards (English, Turkish Q and F, German, French, Spanish, Dvorak,
+Colemak, a number pad and a board of symbols for code), and every key on a copy of a board
+can be changed or switched off. It asks for no "Full Access" and has no network code.
+Build it with Xcode from [ipad/](ipad/); see [ipad/README.md](ipad/README.md).
 
 ## Limits
 
@@ -139,11 +140,13 @@ app: boards for several languages, and every key can be changed. It asks for no
   one of them.
 - **macOS, VoiceOver.** The interface is drawn by Wikkey itself and does not yet describe
   itself to VoiceOver. The menus do.
-- **Windows.** The Windows code is complete and compiles, but it was written without a
-  Windows machine at hand and has not been run. Treat it as untested, and please report
-  what happens. Keys are unchanged on the sign-in screen, the screen that asks for
-  administrator approval, and in windows of programs running as administrator.
-- **iPad.** Hardware keyboards cannot be changed; see above.
+- **Windows.** The Windows code is written and passes the compiler's type check, but it was
+  written without a Windows machine at hand: it has never been built into a program or run
+  there. Treat it as untested. Keys are unchanged on the sign-in screen, the screen that
+  asks for administrator approval, and in windows of programs running as administrator.
+- **iPad and iPhone.** Hardware keyboards cannot be changed; see above. The on-screen
+  keyboard has been run in the iPad simulator only, not yet on a device or on an iPhone;
+  [ipad/README.md](ipad/README.md) says what that leaves open.
 
 ## How it is built
 

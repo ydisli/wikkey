@@ -17,5 +17,6 @@ First version.
   on-screen keyboard, light and dark appearance.
 - Caps Lock can be tapped and held on macOS; media keys and extra mouse buttons can be
   given other jobs.
-- Windows: window and keyboard hook code, compiled but not yet run on a Windows machine.
+- Windows: window and keyboard hook code, type-checked but not yet built or run on a
+  Windows machine.
 - iPad: an on-screen system keyboard with boards for several languages.

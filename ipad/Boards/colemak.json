@@ -1,0 +1,52 @@
+{
+  "wikkey_board": 1,
+  "name": "Colemak",
+  "language": "en",
+  "description": "Colemak for English: close to QWERTY, with the common letters on the home row.",
+  "rows": [
+    [
+      {"out": {"letters": "q", "symbols": "1", "more": "["}, "alternates": {"symbols": ["¹", "½", "⅓", "¼"]}},
+      {"out": {"letters": "w", "symbols": "2", "more": "]"}, "alternates": {"symbols": ["²", "⅔"]}},
+      {"out": {"letters": "f", "symbols": "3", "more": "{"}, "alternates": {"symbols": ["³", "¾"]}},
+      {"out": {"letters": "p", "symbols": "4", "more": "}"}},
+      {"out": {"letters": "g", "symbols": "5", "more": "#"}},
+      {"out": {"letters": "j", "symbols": "6", "more": "%"}, "alternates": {"more": ["‰"]}},
+      {"out": {"letters": "l", "symbols": "7", "more": "^"}, "alternates": ["ł"]},
+      {"out": {"letters": "u", "symbols": "8", "more": "_"}, "alternates": ["û", "ü", "ù", "ú", "ū"]},
+      {"out": {"letters": "y", "symbols": "9", "more": "\\"}, "alternates": ["ÿ"]},
+      {"out": {"letters": ";", "shift": ":", "symbols": "0", "more": "|"}, "alternates": {"symbols": ["°"]}}
+    ],
+    [
+      {"out": {"letters": "a", "symbols": "-", "more": "~"}, "alternates": {"letters": ["à", "á", "â", "ä", "æ", "ã", "å", "ā"], "symbols": ["–", "—", "•"]}},
+      {"out": {"letters": "r", "symbols": "/", "more": "<"}, "alternates": {"symbols": ["\\", "÷"]}},
+      {"out": {"letters": "s", "symbols": ":", "more": ">"}, "alternates": {"letters": ["ß", "ś", "š"], "symbols": [";"]}},
+      {"out": {"letters": "t", "symbols": ";", "more": "€"}, "alternates": {"more": ["$", "£", "¥", "₺", "¢"]}},
+      {"out": {"letters": "d", "symbols": "(", "more": "£"}, "alternates": {"symbols": ["[", "{", "<"]}},
+      {"out": {"letters": "h", "symbols": ")", "more": "¥"}, "alternates": {"symbols": ["]", "}", ">"]}},
+      {"out": {"letters": "n", "symbols": "$", "more": "•"}, "alternates": {"letters": ["ñ", "ń"], "symbols": ["€", "£", "¥", "₺", "¢"]}},
+      {"out": {"letters": "e", "symbols": "&", "more": "°"}, "alternates": {"letters": ["è", "é", "ê", "ë", "ē", "ė", "ę"], "symbols": ["§"]}},
+      {"out": {"letters": "i", "symbols": "@", "more": "§"}, "alternates": ["î", "ï", "í", "ī", "į", "ì"]},
+      {"out": {"letters": "o", "symbols": "\"", "more": "¶"}, "alternates": {"letters": ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"], "symbols": ["“", "”", "„", "«", "»"]}}
+    ],
+    [
+      {"role": "shift", "width": 1.5},
+      {"out": {"letters": "z", "symbols": "?", "more": "`"}, "alternates": {"letters": ["ž", "ź", "ż"], "symbols": ["¿"]}},
+      {"out": {"letters": "x", "symbols": "!", "more": "…"}, "alternates": {"symbols": ["¡"]}},
+      {"out": {"letters": "c", "symbols": "'", "more": "«"}, "alternates": {"letters": ["ç", "ć", "č"], "symbols": ["‘", "’", "`"]}},
+      {"out": {"letters": "v", "symbols": "%", "more": "»"}, "alternates": {"symbols": ["‰"]}},
+      {"out": {"letters": "b", "symbols": "+", "more": "·"}, "alternates": {"symbols": ["±"]}},
+      {"out": {"letters": "k", "symbols": "=", "more": "¿"}, "alternates": {"symbols": ["≠", "≈"]}},
+      {"out": {"letters": "m", "symbols": "*", "more": "¡"}, "alternates": {"symbols": ["×", "·"]}},
+      {"role": "backspace", "width": 1.5}
+    ],
+    [
+      {"role": "layer", "width": 1.5, "to": "symbols"},
+      {"role": "globe"},
+      {"role": "board"},
+      {"out": ",", "alternates": [";", ":", "'", "\""], "swipe": "!"},
+      {"role": "space", "width": 2.5},
+      {"out": ".", "alternates": ["…", "?", "!", ":", ";", "'", "\""], "swipe": "?"},
+      {"role": "return", "width": 2}
+    ]
+  ]
+}

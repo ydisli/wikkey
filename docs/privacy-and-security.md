@@ -69,9 +69,9 @@ rights and no driver. Windows does not pass key presses on the sign-in screen, o
 administrator approval screen or in windows of programs that run as administrator to such
 a hook.
 
-**iPad.** The keyboard does not ask for "Full Access". Without it iPadOS itself keeps the
-keyboard from the network and from sharing anything with other apps except through one
-shared settings container.
+**iPad and iPhone.** The keyboard does not ask for "Full Access". Without it the system
+itself keeps the keyboard from the network and from other apps. The keyboard only reads the
+boards and options its own app saved on the device, and keeps nothing that is typed.
 
 ## Password fields
 

@@ -1,0 +1,54 @@
+{
+  "wikkey_board": 1,
+  "name": "Symbols for code",
+  "language": "en",
+  "description": "Brackets, operators and a tab key, for writing code next to a letters board.",
+  "number_row": false,
+  "rows": [
+    [
+      {"out": {"letters": "1", "more": "!"}},
+      {"out": {"letters": "2", "more": "@"}},
+      {"out": {"letters": "3", "more": "#"}},
+      {"out": {"letters": "4", "more": "$"}},
+      {"out": {"letters": "5", "more": "%"}},
+      {"out": {"letters": "6", "more": "^"}},
+      {"out": {"letters": "7", "more": "&"}},
+      {"out": {"letters": "8", "more": "*"}},
+      {"out": {"letters": "9", "more": "?"}},
+      {"out": {"letters": "0", "more": "|"}}
+    ],
+    [
+      {"out": {"letters": "(", "more": "\\"}},
+      {"out": {"letters": ")", "more": "~"}},
+      {"out": {"letters": "{", "more": "`"}},
+      {"out": {"letters": "}", "more": "->"}},
+      {"out": {"letters": "[", "more": "=>"}},
+      {"out": {"letters": "]", "more": "!="}},
+      {"out": {"letters": "<", "more": "=="}, "alternates": ["≤", "«"]},
+      {"out": {"letters": ">", "more": "<="}, "alternates": ["≥", "»"]},
+      {"out": {"letters": "=", "more": ">="}, "alternates": ["≠", "≈"]},
+      {"out": {"letters": "\"", "more": "::"}, "alternates": ["“", "”", "„"]}
+    ],
+    [
+      {"out": {"letters": "+", "more": "&&"}},
+      {"out": {"letters": "-", "more": "||"}, "alternates": ["–", "—"]},
+      {"out": {"letters": "*", "more": "++"}, "alternates": ["×", "·"]},
+      {"out": {"letters": "/", "more": "--"}, "alternates": ["÷"]},
+      {"out": {"letters": "_", "more": "+="}},
+      {"out": {"letters": ":", "more": "//"}},
+      {"out": {"letters": ";", "more": "/*"}},
+      {"out": {"letters": "'", "more": "*/"}, "alternates": ["`", "’", "‘"]},
+      {"role": "backspace", "width": 2}
+    ],
+    [
+      {"role": "layer", "width": 1.5, "to": "more"},
+      {"role": "globe"},
+      {"role": "board"},
+      {"role": "tab"},
+      {"out": {"letters": ",", "more": ","}},
+      {"role": "space", "width": 2},
+      {"out": {"letters": ".", "more": "."}, "alternates": ["…"]},
+      {"role": "return", "width": 1.5}
+    ]
+  ]
+}

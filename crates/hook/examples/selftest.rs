@@ -38,9 +38,43 @@ mod live {
     extern "C" fn observe(_: Ref, kind: u32, event: Ref, _: *mut c_void) -> Ref {
         if kind == 10 || kind == 11 {
             let code = unsafe { CGEventGetIntegerValueField(event, 9) } as u16;
-            SEEN.lock().unwrap().push((code, kind == 10));
+            // While only watching, nothing but the four spare keys is even noted.
+            if !SPARE_ONLY.load(SeqCst) || SPARE.contains(&code) {
+                SEEN.lock().unwrap().push((code, kind == 10));
+            }
         }
         event
+    }
+
+    /// F16 to F19: keys no keyboard layout types anything with.
+    const SPARE: [u16; 4] = [106, 64, 79, 80];
+    static SPARE_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Says which of F16 to F19 reach apps during the next seconds, and nothing else.
+    /// For checking by hand that the on-screen keyboard or a physical key sends something.
+    pub fn watch(seconds: f64) -> i32 {
+        SPARE_ONLY.store(true, SeqCst);
+        unsafe {
+            let mask = (1u64 << 10) | (1 << 11);
+            let tail = CGEventTapCreate(1, 1, 1, mask, observe, std::ptr::null_mut());
+            if tail.is_null() {
+                println!("FAIL could not create the observing tap");
+                return 1;
+            }
+            let source = CFMachPortCreateRunLoopSource(std::ptr::null(), tail, 0);
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+            CGEventTapEnable(tail, true);
+        }
+        println!("watching");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
+        while std::time::Instant::now() < end {
+            spin(0.2);
+            for (code, down) in std::mem::take(&mut *SEEN.lock().unwrap()) {
+                let name = ["f16", "f17", "f18", "f19"][SPARE.iter().position(|c| *c == code).unwrap_or(0)];
+                println!("{name} {}", if down { "down" } else { "up" });
+            }
+        }
+        0
     }
 
     fn spin(seconds: f64) {
@@ -183,6 +217,11 @@ fn main() {
     if std::env::args().any(|a| a == "--print-profile") {
         println!("{}", live::PROFILE);
         return;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(i) = std::env::args().position(|a| a == "--watch") {
+        let seconds = std::env::args().nth(i + 1).and_then(|v| v.parse().ok()).unwrap_or(10.0);
+        std::process::exit(live::watch(seconds));
     }
     #[cfg(target_os = "macos")]
     std::process::exit(live::run(!std::env::args().any(|a| a == "--app")));

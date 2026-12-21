@@ -1,0 +1,52 @@
+{
+  "wikkey_board": 1,
+  "name": "French AZERTY",
+  "language": "fr",
+  "description": "French layout: accents under the letters, and the apostrophe has its own key.",
+  "rows": [
+    [
+      {"out": {"letters": "a", "symbols": "1", "more": "["}, "alternates": {"letters": ["à", "â", "æ", "á", "ä", "ã", "å", "ā"], "symbols": ["¹", "½", "⅓", "¼"]}},
+      {"out": {"letters": "z", "symbols": "2", "more": "]"}, "alternates": {"symbols": ["²", "⅔"]}},
+      {"out": {"letters": "e", "symbols": "3", "more": "{"}, "alternates": {"letters": ["é", "è", "ê", "ë", "ę", "ė", "ē"], "symbols": ["³", "¾"]}},
+      {"out": {"letters": "r", "symbols": "4", "more": "}"}},
+      {"out": {"letters": "t", "symbols": "5", "more": "#"}},
+      {"out": {"letters": "y", "symbols": "6", "more": "^"}, "alternates": ["ÿ"]},
+      {"out": {"letters": "u", "symbols": "7", "more": "_"}, "alternates": ["ù", "û", "ü", "ú", "ū"]},
+      {"out": {"letters": "i", "symbols": "8", "more": "\\"}, "alternates": ["î", "ï", "ì", "í", "į", "ī"]},
+      {"out": {"letters": "o", "symbols": "9", "more": "|"}, "alternates": ["ô", "œ", "ö", "ò", "ó", "õ", "ø", "ō"]},
+      {"out": {"letters": "p", "symbols": "0", "more": "~"}, "alternates": {"symbols": ["°"]}}
+    ],
+    [
+      {"out": {"letters": "q", "symbols": "-", "more": "<"}, "alternates": {"symbols": ["–", "—", "•"]}},
+      {"out": {"letters": "s", "symbols": "/", "more": ">"}, "alternates": {"symbols": ["\\", "÷"]}},
+      {"out": {"letters": "d", "symbols": ":", "more": "$"}, "alternates": {"symbols": [";"], "more": ["€", "£", "¥", "₺", "¢"]}},
+      {"out": {"letters": "f", "symbols": ";", "more": "£"}},
+      {"out": {"letters": "g", "symbols": "(", "more": "¥"}, "alternates": {"symbols": ["[", "{", "<"]}},
+      {"out": {"letters": "h", "symbols": ")", "more": "•"}, "alternates": {"symbols": ["]", "}", ">"]}},
+      {"out": {"letters": "j", "symbols": "€", "more": "°"}, "alternates": {"symbols": ["$", "£", "¥", "₺", "¢"]}},
+      {"out": {"letters": "k", "symbols": "&", "more": "§"}, "alternates": {"symbols": ["§"]}},
+      {"out": {"letters": "l", "symbols": "@", "more": "`"}},
+      {"out": {"letters": "m", "symbols": "\"", "more": "…"}, "alternates": {"symbols": ["“", "”", "„", "«", "»"]}}
+    ],
+    [
+      {"role": "shift", "width": 1.5},
+      {"out": {"letters": "w", "symbols": "?", "more": "«"}, "alternates": {"symbols": ["¿"]}},
+      {"out": {"letters": "x", "symbols": "!", "more": "»"}, "alternates": {"symbols": ["¡"]}},
+      {"out": {"letters": "c", "symbols": "'", "more": "·"}, "alternates": {"letters": ["ç", "ć", "č"], "symbols": ["‘", "’", "`"]}},
+      {"out": {"letters": "v", "symbols": "+", "more": "¿"}, "alternates": {"symbols": ["±"]}},
+      {"out": {"letters": "b", "symbols": "=", "more": "¡"}, "alternates": {"symbols": ["≠", "≈"]}},
+      {"out": {"letters": "n", "symbols": "*", "more": "‰"}, "alternates": {"letters": ["ñ", "ń"], "symbols": ["×", "·"]}},
+      {"out": {"letters": "'", "symbols": "%", "more": "¶"}, "alternates": {"letters": ["’", "‘", "`"], "symbols": ["‰"]}},
+      {"role": "backspace", "width": 1.5}
+    ],
+    [
+      {"role": "layer", "width": 1.5, "to": "symbols"},
+      {"role": "globe"},
+      {"role": "board"},
+      {"out": ",", "alternates": [";", ":", "'", "\""], "swipe": "!"},
+      {"role": "space", "width": 2.5},
+      {"out": ".", "alternates": ["…", "?", "!", ":", ";", "'", "\""], "swipe": "?"},
+      {"role": "return", "width": 2}
+    ]
+  ]
+}
