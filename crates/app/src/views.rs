@@ -387,10 +387,7 @@ impl Wikkey {
         let profile = self.profile().clone();
         let form = self.form();
         let ctx = LookContext { legends: &self.legends, flavor: self.flavor(), symbols: profile.settings.symbol_legends, theme: &t };
-        let background = ui.interact(id.with(1), area);
-        if background.pressed {
-            self.key = None;
-        }
+        let whole = area;
 
         // Layer names.
         let tabs = area.cut_top(52.0);
@@ -480,6 +477,11 @@ impl Wikkey {
                 self.key = Some(*key);
                 self.store.prefs.inspector = true;
             }
+        }
+        // Asked last, so that a press on a cap or a tab is theirs: only a press on the
+        // empty background takes the selection away.
+        if ui.interact(id.with(1), whole).pressed {
+            self.key = None;
         }
     }
 

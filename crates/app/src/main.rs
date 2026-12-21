@@ -13,6 +13,8 @@ mod board;
 mod editor;
 mod store;
 mod tester;
+#[cfg(test)]
+mod tests;
 mod views;
 
 use app::{Wikkey, MAIN, ONSCREEN};
