@@ -1,0 +1,28 @@
+{
+  "wikkey": 1,
+  "name": "Games",
+  "description": "Keys that end a game by accident do nothing: Command or Windows, Caps Lock and the Menu key. Pressing left and right, or forward and back, together goes with the later press instead of stopping.",
+  "settings": {
+    "opposing": [
+      [
+        "a",
+        "d"
+      ],
+      [
+        "w",
+        "s"
+      ]
+    ]
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "left_command": "none",
+        "right_command": "none",
+        "caps_lock": "none",
+        "menu": "none"
+      }
+    }
+  ]
+}

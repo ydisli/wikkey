@@ -1,0 +1,88 @@
+{
+  "wikkey": 1,
+  "name": "European letters",
+  "description": "Hold Right Option and type a letter to get its accented relative, on any keyboard layout: ä ö ü ß é è à ç ñ å ø æ and the Spanish ¿ ¡. Shift gives the capital.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "right_alt": {
+          "layer": "Letters"
+        }
+      }
+    },
+    {
+      "name": "Letters",
+      "keys": {
+        "a": {
+          "text": "ä",
+          "shift": "Ä"
+        },
+        "o": {
+          "text": "ö",
+          "shift": "Ö"
+        },
+        "u": {
+          "text": "ü",
+          "shift": "Ü"
+        },
+        "s": {
+          "text": "ß",
+          "shift": "ẞ"
+        },
+        "e": {
+          "text": "é",
+          "shift": "É"
+        },
+        "r": {
+          "text": "è",
+          "shift": "È"
+        },
+        "q": {
+          "text": "à",
+          "shift": "À"
+        },
+        "c": {
+          "text": "ç",
+          "shift": "Ç"
+        },
+        "n": {
+          "text": "ñ",
+          "shift": "Ñ"
+        },
+        "w": {
+          "text": "å",
+          "shift": "Å"
+        },
+        "l": {
+          "text": "ø",
+          "shift": "Ø"
+        },
+        "z": {
+          "text": "æ",
+          "shift": "Æ"
+        },
+        "i": {
+          "text": "í",
+          "shift": "Í"
+        },
+        "y": {
+          "text": "ý",
+          "shift": "Ý"
+        },
+        "slash": {
+          "text": "¿"
+        },
+        "1": {
+          "text": "¡"
+        },
+        "2": {
+          "text": "€"
+        },
+        "4": {
+          "text": "£"
+        }
+      }
+    }
+  ]
+}

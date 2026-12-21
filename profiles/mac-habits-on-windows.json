@@ -1,0 +1,178 @@
+{
+  "wikkey": 1,
+  "name": "Mac habits on Windows",
+  "description": "The key beside the space bar acts as Command does on a Mac: with it, C copies, Z undoes, Q quits, Space opens search and the arrows jump to the ends of the line. For a PC keyboard, where that key is Alt.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {}
+    }
+  ],
+  "shortcuts": [
+    {
+      "from": "alt+a",
+      "to": "ctrl+a"
+    },
+    {
+      "from": "alt+b",
+      "to": "ctrl+b"
+    },
+    {
+      "from": "alt+c",
+      "to": "ctrl+c",
+      "note": "Copy"
+    },
+    {
+      "from": "alt+f",
+      "to": "ctrl+f"
+    },
+    {
+      "from": "alt+g",
+      "to": "ctrl+g"
+    },
+    {
+      "from": "alt+i",
+      "to": "ctrl+i"
+    },
+    {
+      "from": "alt+k",
+      "to": "ctrl+k"
+    },
+    {
+      "from": "alt+l",
+      "to": "ctrl+l"
+    },
+    {
+      "from": "alt+n",
+      "to": "ctrl+n"
+    },
+    {
+      "from": "alt+o",
+      "to": "ctrl+o"
+    },
+    {
+      "from": "alt+p",
+      "to": "ctrl+p"
+    },
+    {
+      "from": "alt+r",
+      "to": "ctrl+r"
+    },
+    {
+      "from": "alt+s",
+      "to": "ctrl+s"
+    },
+    {
+      "from": "alt+t",
+      "to": "ctrl+t"
+    },
+    {
+      "from": "alt+u",
+      "to": "ctrl+u"
+    },
+    {
+      "from": "alt+v",
+      "to": "ctrl+v",
+      "note": "Paste"
+    },
+    {
+      "from": "alt+x",
+      "to": "ctrl+x"
+    },
+    {
+      "from": "alt+z",
+      "to": "ctrl+z",
+      "note": "Undo"
+    },
+    {
+      "from": "alt+shift+z",
+      "to": "ctrl+y",
+      "note": "Redo"
+    },
+    {
+      "from": "alt+w",
+      "to": "ctrl+w",
+      "note": "Close the tab or window"
+    },
+    {
+      "from": "alt+q",
+      "to": "alt+f4",
+      "note": "Quit the app"
+    },
+    {
+      "from": "alt+space",
+      "to": "left_command",
+      "note": "Search (Start menu)"
+    },
+    {
+      "from": "alt+m",
+      "to": "cmd+down",
+      "note": "Minimise"
+    },
+    {
+      "from": "alt+left",
+      "to": "home",
+      "note": "Start of line"
+    },
+    {
+      "from": "alt+right",
+      "to": "end",
+      "note": "End of line"
+    },
+    {
+      "from": "alt+up",
+      "to": "ctrl+home",
+      "note": "Start of document"
+    },
+    {
+      "from": "alt+down",
+      "to": "ctrl+end",
+      "note": "End of document"
+    },
+    {
+      "from": "alt+backspace",
+      "to": "shift+home",
+      "note": "Select to the start of the line"
+    },
+    {
+      "from": "cmd+left",
+      "to": "ctrl+left",
+      "note": "Back one word"
+    },
+    {
+      "from": "cmd+right",
+      "to": "ctrl+right",
+      "note": "Forward one word"
+    },
+    {
+      "from": "cmd+backspace",
+      "to": "ctrl+backspace",
+      "note": "Delete the word before"
+    },
+    {
+      "from": "alt+shift+3",
+      "to": "print_screen",
+      "note": "Picture of the screen"
+    },
+    {
+      "from": "alt+shift+4",
+      "to": "cmd+shift+s",
+      "note": "Picture of a region"
+    },
+    {
+      "from": "alt+comma",
+      "to": "ctrl+comma",
+      "note": "Settings, where apps have them"
+    },
+    {
+      "from": "alt+left_bracket",
+      "to": "alt+left",
+      "note": "Back"
+    },
+    {
+      "from": "alt+right_bracket",
+      "to": "alt+right",
+      "note": "Forward"
+    }
+  ]
+}

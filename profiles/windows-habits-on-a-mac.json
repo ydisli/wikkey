@@ -1,0 +1,247 @@
+{
+  "wikkey": 1,
+  "name": "Windows habits on a Mac",
+  "description": "Control does what it does on Windows: Ctrl+C copies, Ctrl+Z undoes, Alt+Tab switches apps, Home and End move within the line. Terminals are left alone, so Ctrl+C still interrupts there.",
+  "settings": {
+    "except_apps": [
+      "com.apple.Terminal",
+      "com.googlecode.iterm2",
+      "dev.warp.*",
+      "net.kovidgoyal.kitty",
+      "com.github.wez.wezterm",
+      "org.alacritty",
+      "com.mitchellh.ghostty"
+    ]
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {}
+    }
+  ],
+  "shortcuts": [
+    {
+      "from": "ctrl+a",
+      "to": "cmd+a"
+    },
+    {
+      "from": "ctrl+b",
+      "to": "cmd+b"
+    },
+    {
+      "from": "ctrl+c",
+      "to": "cmd+c",
+      "note": "Copy"
+    },
+    {
+      "from": "ctrl+f",
+      "to": "cmd+f"
+    },
+    {
+      "from": "ctrl+g",
+      "to": "cmd+g"
+    },
+    {
+      "from": "ctrl+i",
+      "to": "cmd+i"
+    },
+    {
+      "from": "ctrl+k",
+      "to": "cmd+k"
+    },
+    {
+      "from": "ctrl+l",
+      "to": "cmd+l"
+    },
+    {
+      "from": "ctrl+n",
+      "to": "cmd+n"
+    },
+    {
+      "from": "ctrl+o",
+      "to": "cmd+o"
+    },
+    {
+      "from": "ctrl+p",
+      "to": "cmd+p"
+    },
+    {
+      "from": "ctrl+r",
+      "to": "cmd+r"
+    },
+    {
+      "from": "ctrl+s",
+      "to": "cmd+s"
+    },
+    {
+      "from": "ctrl+t",
+      "to": "cmd+t"
+    },
+    {
+      "from": "ctrl+u",
+      "to": "cmd+u"
+    },
+    {
+      "from": "ctrl+v",
+      "to": "cmd+v",
+      "note": "Paste"
+    },
+    {
+      "from": "ctrl+w",
+      "to": "cmd+w"
+    },
+    {
+      "from": "ctrl+x",
+      "to": "cmd+x"
+    },
+    {
+      "from": "ctrl+z",
+      "to": "cmd+z",
+      "note": "Undo"
+    },
+    {
+      "from": "ctrl+y",
+      "to": "cmd+shift+z",
+      "note": "Redo"
+    },
+    {
+      "from": "ctrl+left",
+      "to": "alt+left",
+      "note": "Back one word"
+    },
+    {
+      "from": "ctrl+right",
+      "to": "alt+right",
+      "note": "Forward one word"
+    },
+    {
+      "from": "ctrl+backspace",
+      "to": "alt+backspace",
+      "note": "Delete the word before"
+    },
+    {
+      "from": "ctrl+delete",
+      "to": "alt+delete",
+      "note": "Delete the word after"
+    },
+    {
+      "from": "home",
+      "to": "cmd+left",
+      "note": "Start of line"
+    },
+    {
+      "from": "end",
+      "to": "cmd+right",
+      "note": "End of line"
+    },
+    {
+      "from": "ctrl+home",
+      "to": "cmd+up",
+      "note": "Start of document"
+    },
+    {
+      "from": "ctrl+end",
+      "to": "cmd+down",
+      "note": "End of document"
+    },
+    {
+      "from": "alt+tab",
+      "to": "cmd+tab",
+      "note": "Switch apps"
+    },
+    {
+      "from": "alt+f4",
+      "to": "cmd+q",
+      "exact": true,
+      "note": "Quit the app"
+    },
+    {
+      "from": "ctrl+shift+escape",
+      "to": "alt+cmd+escape",
+      "note": "Force Quit window"
+    },
+    {
+      "from": "f5",
+      "to": "cmd+r",
+      "only": [
+        "com.apple.Safari",
+        "com.google.Chrome",
+        "org.mozilla.firefox",
+        "com.microsoft.edgemac",
+        "company.thebrowser.Browser",
+        "com.brave.Browser"
+      ],
+      "note": "Reload"
+    },
+    {
+      "from": "alt+left",
+      "to": "cmd+left_bracket",
+      "only": [
+        "com.apple.Safari",
+        "com.google.Chrome",
+        "org.mozilla.firefox",
+        "com.microsoft.edgemac",
+        "company.thebrowser.Browser",
+        "com.brave.Browser"
+      ],
+      "note": "Back"
+    },
+    {
+      "from": "alt+right",
+      "to": "cmd+right_bracket",
+      "only": [
+        "com.apple.Safari",
+        "com.google.Chrome",
+        "org.mozilla.firefox",
+        "com.microsoft.edgemac",
+        "company.thebrowser.Browser",
+        "com.brave.Browser"
+      ],
+      "note": "Forward"
+    },
+    {
+      "from": "f2",
+      "to": "enter",
+      "only": [
+        "com.apple.finder"
+      ],
+      "note": "Rename"
+    },
+    {
+      "from": "enter",
+      "to": "cmd+o",
+      "only": [
+        "com.apple.finder"
+      ],
+      "exact": true,
+      "note": "Open"
+    },
+    {
+      "from": "delete",
+      "to": "cmd+backspace",
+      "only": [
+        "com.apple.finder"
+      ],
+      "exact": true,
+      "note": "Move to the Bin"
+    },
+    {
+      "from": "alt+enter",
+      "to": "cmd+i",
+      "only": [
+        "com.apple.finder"
+      ],
+      "note": "Get Info"
+    },
+    {
+      "from": "print_screen",
+      "to": "cmd+shift+3",
+      "note": "Picture of the screen"
+    },
+    {
+      "from": "alt+print_screen",
+      "to": "cmd+shift+4",
+      "note": "Picture of a region"
+    }
+  ]
+}

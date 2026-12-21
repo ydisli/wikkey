@@ -1,0 +1,18 @@
+{
+  "wikkey": 1,
+  "name": "PC keyboard on a Mac",
+  "description": "A PC keyboard has Windows and Alt the other way round from Option and Command. This puts Command next to the space bar, where a Mac has it, and makes the Menu key a second Option.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "left_command": "left_alt",
+        "left_alt": "left_command",
+        "right_alt": "right_command",
+        "right_command": "right_alt",
+        "menu": "right_alt",
+        "insert": "fn"
+      }
+    }
+  ]
+}

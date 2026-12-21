@@ -1,0 +1,183 @@
+{
+  "wikkey": 1,
+  "name": "Mac habits on Windows, Apple keyboard",
+  "description": "The same Mac shortcuts on Windows, for an Apple keyboard, where the key beside the space bar is Command and reaches Windows as the Windows key.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {}
+    }
+  ],
+  "shortcuts": [
+    {
+      "from": "cmd+a",
+      "to": "ctrl+a"
+    },
+    {
+      "from": "cmd+b",
+      "to": "ctrl+b"
+    },
+    {
+      "from": "cmd+c",
+      "to": "ctrl+c",
+      "note": "Copy"
+    },
+    {
+      "from": "cmd+f",
+      "to": "ctrl+f"
+    },
+    {
+      "from": "cmd+g",
+      "to": "ctrl+g"
+    },
+    {
+      "from": "cmd+i",
+      "to": "ctrl+i"
+    },
+    {
+      "from": "cmd+k",
+      "to": "ctrl+k"
+    },
+    {
+      "from": "cmd+l",
+      "to": "ctrl+l"
+    },
+    {
+      "from": "cmd+n",
+      "to": "ctrl+n"
+    },
+    {
+      "from": "cmd+o",
+      "to": "ctrl+o"
+    },
+    {
+      "from": "cmd+p",
+      "to": "ctrl+p"
+    },
+    {
+      "from": "cmd+r",
+      "to": "ctrl+r"
+    },
+    {
+      "from": "cmd+s",
+      "to": "ctrl+s"
+    },
+    {
+      "from": "cmd+t",
+      "to": "ctrl+t"
+    },
+    {
+      "from": "cmd+u",
+      "to": "ctrl+u"
+    },
+    {
+      "from": "cmd+v",
+      "to": "ctrl+v",
+      "note": "Paste"
+    },
+    {
+      "from": "cmd+x",
+      "to": "ctrl+x"
+    },
+    {
+      "from": "cmd+z",
+      "to": "ctrl+z",
+      "note": "Undo"
+    },
+    {
+      "from": "cmd+shift+z",
+      "to": "ctrl+y",
+      "note": "Redo"
+    },
+    {
+      "from": "cmd+w",
+      "to": "ctrl+w",
+      "note": "Close the tab or window"
+    },
+    {
+      "from": "cmd+q",
+      "to": "alt+f4",
+      "note": "Quit the app"
+    },
+    {
+      "from": "cmd+space",
+      "to": "left_command",
+      "note": "Search (Start menu)"
+    },
+    {
+      "from": "cmd+m",
+      "to": "cmd+down",
+      "note": "Minimise"
+    },
+    {
+      "from": "cmd+left",
+      "to": "home",
+      "note": "Start of line"
+    },
+    {
+      "from": "cmd+right",
+      "to": "end",
+      "note": "End of line"
+    },
+    {
+      "from": "cmd+up",
+      "to": "ctrl+home",
+      "note": "Start of document"
+    },
+    {
+      "from": "cmd+down",
+      "to": "ctrl+end",
+      "note": "End of document"
+    },
+    {
+      "from": "cmd+backspace",
+      "to": "shift+home",
+      "note": "Select to the start of the line"
+    },
+    {
+      "from": "alt+left",
+      "to": "ctrl+left",
+      "note": "Back one word"
+    },
+    {
+      "from": "alt+right",
+      "to": "ctrl+right",
+      "note": "Forward one word"
+    },
+    {
+      "from": "alt+backspace",
+      "to": "ctrl+backspace",
+      "note": "Delete the word before"
+    },
+    {
+      "from": "cmd+shift+3",
+      "to": "print_screen",
+      "note": "Picture of the screen"
+    },
+    {
+      "from": "cmd+shift+4",
+      "to": "cmd+shift+s",
+      "note": "Picture of a region"
+    },
+    {
+      "from": "cmd+comma",
+      "to": "ctrl+comma",
+      "note": "Settings, where apps have them"
+    },
+    {
+      "from": "cmd+left_bracket",
+      "to": "alt+left",
+      "note": "Back"
+    },
+    {
+      "from": "cmd+right_bracket",
+      "to": "alt+right",
+      "note": "Forward"
+    },
+    {
+      "from": "cmd+tab",
+      "to": "alt+tab",
+      "note": "Switch apps"
+    }
+  ]
+}

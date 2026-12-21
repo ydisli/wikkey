@@ -1,0 +1,28 @@
+{
+  "wikkey": 1,
+  "name": "Caps Lock as Escape and Control",
+  "description": "Tap Caps Lock for Escape, hold it for Control. Both Shift keys together still give capitals, for one word at a time.",
+  "settings": {
+    "hold_mode": "on_other_press"
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "caps_lock": {
+          "tap": "escape",
+          "hold": "left_control"
+        }
+      }
+    }
+  ],
+  "combos": [
+    {
+      "keys": [
+        "left_shift",
+        "right_shift"
+      ],
+      "to": "caps_word"
+    }
+  ]
+}

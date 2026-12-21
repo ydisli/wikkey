@@ -1,0 +1,19 @@
+{
+  "wikkey": 1,
+  "name": "Hyper key",
+  "description": "Hold Caps Lock for Control, Option, Shift and Command at once: a modifier no app uses, free for your own shortcuts. Tap it for Escape.",
+  "settings": {
+    "hold_mode": "on_other_press"
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "caps_lock": {
+          "tap": "escape",
+          "hold": "ctrl+alt+cmd+shift"
+        }
+      }
+    }
+  ]
+}

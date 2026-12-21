@@ -1,0 +1,37 @@
+{
+  "wikkey": 1,
+  "name": "Arrows under the right hand",
+  "description": "Hold Caps Lock and I, J, K, L become the arrow keys, with Home, End, Page Up and Page Down around them and Delete on Backspace. Tap Caps Lock for Escape.",
+  "settings": {
+    "hold_mode": "on_other_press"
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "caps_lock": {
+          "tap": "escape",
+          "hold": {
+            "layer": "Arrows"
+          }
+        }
+      }
+    },
+    {
+      "name": "Arrows",
+      "keys": {
+        "i": "up",
+        "j": "left",
+        "k": "down",
+        "l": "right",
+        "h": "home",
+        "semicolon": "end",
+        "u": "page_up",
+        "o": "page_down",
+        "backspace": "delete",
+        "n": "ctrl+left",
+        "m": "ctrl+right"
+      }
+    }
+  ]
+}

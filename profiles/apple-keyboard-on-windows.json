@@ -1,0 +1,16 @@
+{
+  "wikkey": 1,
+  "name": "Apple keyboard on Windows",
+  "description": "An Apple keyboard has Option and Command the other way round from Windows and Alt. This puts Alt next to the space bar, where a PC has it.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "left_command": "left_alt",
+        "left_alt": "left_command",
+        "right_command": "right_alt",
+        "right_alt": "right_command"
+      }
+    }
+  ]
+}

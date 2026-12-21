@@ -1,0 +1,49 @@
+{
+  "wikkey": 1,
+  "name": "Home row modifiers",
+  "description": "The eight home keys double as modifiers when held: Control, Option, Command, Shift under the left hand and mirrored under the right. Timings are set so ordinary fast typing stays typing.",
+  "settings": {
+    "hold_mode": "on_other_release",
+    "tap_ms": 220,
+    "quick_tap_ms": 160
+  },
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "a": {
+          "tap": "a",
+          "hold": "left_control"
+        },
+        "s": {
+          "tap": "s",
+          "hold": "left_alt"
+        },
+        "d": {
+          "tap": "d",
+          "hold": "left_command"
+        },
+        "f": {
+          "tap": "f",
+          "hold": "left_shift"
+        },
+        "j": {
+          "tap": "j",
+          "hold": "right_shift"
+        },
+        "k": {
+          "tap": "k",
+          "hold": "right_command"
+        },
+        "l": {
+          "tap": "l",
+          "hold": "right_alt"
+        },
+        "semicolon": {
+          "tap": "semicolon",
+          "hold": "right_control"
+        }
+      }
+    }
+  ]
+}

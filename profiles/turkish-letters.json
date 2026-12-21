@@ -1,0 +1,47 @@
+{
+  "wikkey": 1,
+  "name": "Turkish letters",
+  "description": "Hold Right Option and type G, U, S, I, O or C to get ğ ü ş ı ö ç on any keyboard layout. Shift gives the capital, with İ on the I key.",
+  "layers": [
+    {
+      "name": "Base",
+      "keys": {
+        "right_alt": {
+          "layer": "Letters"
+        }
+      }
+    },
+    {
+      "name": "Letters",
+      "keys": {
+        "g": {
+          "text": "ğ",
+          "shift": "Ğ"
+        },
+        "u": {
+          "text": "ü",
+          "shift": "Ü"
+        },
+        "s": {
+          "text": "ş",
+          "shift": "Ş"
+        },
+        "i": {
+          "text": "ı",
+          "shift": "İ"
+        },
+        "o": {
+          "text": "ö",
+          "shift": "Ö"
+        },
+        "c": {
+          "text": "ç",
+          "shift": "Ç"
+        },
+        "t": {
+          "text": "₺"
+        }
+      }
+    }
+  ]
+}
