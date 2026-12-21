@@ -1,7 +1,7 @@
 //! The main window: the top bar, the strip of profiles, the keyboard with the deck of
 //! panels under it, the lists and the inspector.
 
-use crate::app::{rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
+use crate::app::{delete_layer, duplicate_layer, refers_to_layer, rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
 use crate::board::{case_rect, case_size, draw_form, draw_miniature, effective, lone_cap, place, Frame, Look, LookContext, Placement, CASE_PAD};
 use wikkey_ui::Color;
 use wikkey_core::layout::{Cap, Form};
@@ -389,7 +389,11 @@ impl Wikkey {
         ui.label(rect(card.x + 32.0, card.y + 6.0, text_w, 22.0), "macOS has not yet allowed Wikkey to read the keyboard", BODY, Weight::Medium, t.text, Align::Left);
         ui.label(
             rect(card.x + 32.0, card.y + 26.0, text_w, 18.0),
-            "You can edit and try profiles now. Keys change everywhere once Wikkey is allowed under Privacy & Security, Accessibility.",
+            if self.asked_at.is_some_and(|at| self.time - at > 2.5) {
+                "No request appeared? macOS asks only once. Open Settings, then switch Wikkey on in the Accessibility list (or add it with +)."
+            } else {
+                "You can edit and try profiles now. Keys change everywhere once Wikkey is allowed under Privacy & Security, Accessibility."
+            },
             SMALL,
             Weight::Regular,
             t.text2,
@@ -398,6 +402,7 @@ impl Wikkey {
         let id = Id::new("banner");
         if ui.button(id.with(1), rect(card.right() - 256.0, card.y + 10.0, 116.0, 28.0), "Ask macOS", false) {
             Hook::ask_permission();
+            self.asked_at = Some(self.time);
         }
         if ui.button(id.with(2), rect(card.right() - 132.0, card.y + 10.0, 120.0, 28.0), "Open Settings", true) {
             host.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
@@ -835,7 +840,7 @@ impl Wikkey {
         let id = Id::new("layer-tabs");
         let profile = self.profile().clone();
         let add_w = ui.text_width("Add layer", SMALL, Weight::Regular) + 34.0;
-        let widths: Vec<f32> = profile.layers.iter().map(|l| ui.text_width(&l.name, SMALL, Weight::Regular) + 24.0).collect();
+        let widths: Vec<f32> = profile.layers.iter().enumerate().map(|(i, l)| ui.text_width(&l.name, SMALL, Weight::Regular) + if i > 0 { 38.0 } else { 24.0 }).collect();
         let tabs: f32 = if profile.layers.len() > 1 { widths.iter().sum::<f32>() + 8.0 } else { 0.0 };
         let total = tabs + add_w + if tabs > 0.0 { 8.0 } else { 0.0 };
         let mut x = r.right() - total;
@@ -853,9 +858,21 @@ impl Wikkey {
                 } else if res.hovered {
                     ui.fill(b, 6.0, t.hover);
                 }
-                ui.label(b, &l.name, SMALL, Weight::Regular, if current { t.text } else { t.text2 }, Align::Center);
+                let ink = if current { t.text } else { t.text2 };
+                if i == 0 {
+                    ui.label(b, &l.name, SMALL, Weight::Regular, ink, Align::Center);
+                } else {
+                    // Every layer but the base has its own menu, opened from the arrow.
+                    ui.label(rect(b.x + 12.0, b.y, b.w - 30.0, b.h), &l.name, SMALL, Weight::Regular, ink, Align::Left);
+                    ui.icon(Icon::ChevronDown, pt(b.right() - 13.0, b.y + b.h / 2.0), 8.0, ink);
+                }
                 if i > 0 && self.snap.layers.get(i).copied().unwrap_or(false) {
                     ui.dot(pt(b.right() - 6.0, b.y + 6.0), 2.5, t.green);
+                }
+                let on_arrow = i > 0 && ui.input.mouse.x > b.right() - 24.0;
+                if (res.clicked && (on_arrow || current) && i > 0) || (res.right_clicked && i > 0) {
+                    self.layer_menu = i;
+                    ui.open_popup(id.with(5), rect(b.x, b.bottom() + 6.0, 200.0, 5.0 * 30.0 + 8.0));
                 }
                 if res.pressed {
                     self.layer = i;
@@ -864,6 +881,54 @@ impl Wikkey {
                 bx += widths[i];
             }
             x += tabs + 8.0;
+        }
+        if let Some(p) = ui.begin_popup(id.with(5)) {
+            let i = self.layer_menu.min(profile.layers.len() - 1);
+            let items = ["Rename\u{2026}", "Duplicate", "Move left", "Move right", "Delete"];
+            let mut picked = None;
+            for (k, label) in items.iter().enumerate() {
+                let row = rect(p.x + 4.0, p.y + 4.0 + k as f32 * 30.0, p.w - 8.0, 30.0);
+                let usable = match k {
+                    2 => i > 1,
+                    3 => i + 1 < profile.layers.len(),
+                    _ => true,
+                };
+                let ir = ui.interact(id.with(60 + k as u64), row);
+                if ir.hovered && usable {
+                    ui.fill(row, 6.0, t.hover);
+                }
+                let ink = if !usable { t.text3 } else if k == 4 { t.red } else { t.text };
+                ui.label(row.inset_xy(12.0, 0.0), label, BODY, Weight::Regular, ink, Align::Left);
+                if ir.clicked && usable {
+                    picked = Some(k);
+                }
+            }
+            ui.end_popup();
+            if let Some(k) = picked {
+                ui.close_popup();
+                let mut p = self.profile().clone();
+                self.key = None;
+                match k {
+                    0 => {
+                        self.layer = i;
+                        self.store.prefs.inspector = true;
+                    }
+                    1 => self.layer = duplicate_layer(&mut p, i),
+                    2 => {
+                        p.layers.swap(i, i - 1);
+                        self.layer = i - 1;
+                    }
+                    3 => {
+                        p.layers.swap(i, i + 1);
+                        self.layer = i + 1;
+                    }
+                    _ => {
+                        delete_layer(&mut p, i);
+                        self.layer = i - 1;
+                    }
+                }
+                *self.profile_mut() = p;
+            }
         }
         let add = rect(x, r.y, add_w, r.h);
         let res = ui.interact(id.with(2), add);
@@ -1068,37 +1133,109 @@ impl Wikkey {
     }
 
     fn layer_settings(&mut self, ui: &mut Ui, col: &mut Col) {
+        let t = ui.theme.clone();
         let id = Id::new("layer-inspector");
         let mut profile = self.profile().clone();
         let layer = self.layer.min(profile.layers.len() - 1);
         if layer == 0 {
-            col.note(ui, "The base layer is always on. Choose a key on the keyboard to change what it does, or add a layer for a second set of keys.");
-            col.note(ui, "A layer is switched on by a key: give any key the job \u{201C}Layer\u{201D}.");
-        } else {
-            col.heading(ui, "Name");
-            let mut name = profile.layers[layer].name.clone();
-            let res = ui.text_field(id.with(1), col.row(30.0), &mut name, "Name");
-            let taken = profile.layers.iter().enumerate().any(|(i, l)| i != layer && l.name.eq_ignore_ascii_case(name.trim()));
-            if res.changed && !name.trim().is_empty() && !taken {
-                rename_layer(&mut profile, layer, name.trim());
+            col.note(ui, "The base layer is always on. Add a layer for a second set of keys: arrows under the right hand, a numpad, letters of another language.");
+            return;
+        }
+        let flavor = self.flavor();
+        let name = profile.layers[layer].name.clone();
+        col.heading(ui, "Name");
+        let mut edit = name.clone();
+        let res = ui.text_field(id.with(1), col.row(30.0), &mut edit, "Name");
+        let taken = profile.layers.iter().enumerate().any(|(i, l)| i != layer && l.name.eq_ignore_ascii_case(edit.trim()));
+        if res.changed && !edit.trim().is_empty() && !taken {
+            rename_layer(&mut profile, layer, edit.trim());
+        }
+
+        // What switches the layer on, and a way to add a key that does.
+        col.y += 6.0;
+        col.heading(ui, "Switched on by");
+        let hows = ["While held", "Press to switch on and off", "For the next key only"];
+        let how_of = |a: &Action| match a {
+            Action::LayerToggle(_) | Action::LayerSwitch(_) => hows[1],
+            Action::LayerOneShot(_) => hows[2],
+            Action::LayerHold(_) => hows[0],
+            Action::TapHold { .. } => "When held, as part of tap and hold",
+            _ => "As one of its taps",
+        };
+        let mut switches: Vec<(usize, Key, String)> = Vec::new();
+        for (li, l) in profile.layers.iter().enumerate() {
+            for (k, a) in &l.keys {
+                if refers_to_layer(a, &profile.layers[layer].name) {
+                    switches.push((li, *k, how_of(a).to_string()));
+                }
             }
-            let r = col.row(28.0);
-            ui.checkbox(id.with(2), r, "Keys not set here do nothing", &mut profile.layers[layer].block);
-            col.note(ui, "Otherwise they fall through to the layer below.");
-            col.break_column();
-            col.heading(ui, "On by itself in these apps");
-            let mut apps = profile.layers[layer].apps.join(", ");
-            if ui.text_field(id.with(3), col.row(30.0), &mut apps, "com.example.app, other*").changed {
-                profile.layers[layer].apps = apps.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+        }
+        switches.sort_by_key(|(li, k, _)| (*li, k.0));
+        if switches.is_empty() {
+            col.note(ui, "No key switches this layer on yet, so it never takes effect. Choose a key for it:");
+        }
+        let mut remove = None;
+        for (n, (li, k, how)) in switches.iter().enumerate() {
+            let r = col.row(36.0);
+            ui.fill(r, 8.0, t.surface);
+            let legend = self.legends.of(*k, flavor, profile.settings.symbol_legends);
+            let cw = small_cap_width(ui, &legend, 24.0).min(70.0);
+            small_cap(ui, rect(r.x + 6.0, r.y + 6.0, cw, 24.0), &legend, true);
+            let where_ = if *li == 0 { String::new() } else { format!(", on {}", profile.layers[*li].name) };
+            ui.label(rect(r.x + cw + 14.0, r.y, r.w - cw - 44.0, r.h), &format!("{}: {}{}", k.title(flavor), how.to_lowercase(), where_), SMALL, Weight::Regular, t.text, Align::Left);
+            if ui.tool_button(id.with(200 + n as u64), rect(r.right() - 28.0, r.y + 6.0, 24.0, 24.0), Icon::Close, "Remove this switch", false) {
+                remove = Some((*li, *k));
             }
-            if !self.front.is_empty() {
-                col.note(ui, &format!("The app in front before Wikkey was {}.", self.front));
-            }
-            let r = col.row(28.0);
-            if ui.button(id.with(4), rect(r.x, r.y, 150.0, r.h), "Delete this layer", false) {
-                profile.layers.remove(layer);
-                self.layer = layer - 1;
-            }
+        }
+        if let Some((li, k)) = remove {
+            profile.layers[li].keys.remove(&k);
+        }
+        let r = col.row(30.0);
+        let mut how = self.switch_how;
+        let how_labels: Vec<String> = hows.iter().map(|h| h.to_string()).collect();
+        if ui.dropdown(id.with(5), r, &how_labels, &mut how) {
+            self.switch_how = how;
+        }
+        let r = col.row(30.0);
+        let layers: Vec<String> = profile.layers.iter().map(|l| l.name.clone()).collect();
+        let profiles: Vec<String> = Vec::new();
+        let ctx = LookContext { legends: &self.legends, flavor, symbols: profile.settings.symbol_legends };
+        let ed = Ed { look: &ctx, layers: &layers, profiles: &profiles };
+        let kw = r.w - 80.0;
+        key_field(ui, &mut self.pick, &ed, id.with(6), rect(r.x, r.y, kw, r.h), &mut self.switch_key, None);
+        if ui.button(id.with(7), rect(r.x + kw + 8.0, r.y, 72.0, r.h), "Add", true) {
+            let target = profile.layers[layer].name.clone();
+            let action = match self.switch_how {
+                1 => Action::LayerToggle(target),
+                2 => Action::LayerOneShot(target),
+                _ => Action::LayerHold(target),
+            };
+            profile.layers[0].keys.insert(self.switch_key, action);
+        }
+        col.note(ui, "The key gets this job on the base layer, in place of what it did there.");
+
+        col.y += 6.0;
+        col.heading(ui, "Keys left empty here");
+        let r = col.row(28.0);
+        ui.checkbox(id.with(2), r, "Do nothing", &mut profile.layers[layer].block);
+        col.note(ui, "Otherwise they fall through to the layer below.");
+        col.heading(ui, "On by itself in these apps");
+        let mut apps = profile.layers[layer].apps.join(", ");
+        if ui.text_field(id.with(3), col.row(30.0), &mut apps, "com.example.app, other*").changed {
+            profile.layers[layer].apps = apps.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+        }
+        if !self.front.is_empty() {
+            col.note(ui, &format!("The app in front before Wikkey was {}.", self.front));
+        }
+        col.y += 6.0;
+        let r = col.row(30.0);
+        let half = (r.w - 8.0) / 2.0;
+        if ui.button(id.with(8), rect(r.x, r.y, half, r.h), "Duplicate", false) {
+            self.layer = duplicate_layer(&mut profile, layer);
+        }
+        if ui.button(id.with(4), rect(r.x + half + 8.0, r.y, half, r.h), "Delete layer", false) {
+            delete_layer(&mut profile, layer);
+            self.layer = layer - 1;
         }
         if profile != *self.profile() {
             *self.profile_mut() = profile;

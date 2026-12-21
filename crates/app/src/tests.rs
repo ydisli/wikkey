@@ -111,3 +111,21 @@ fn legends_stand_out_on_their_caps() {
         }
     }
 }
+
+#[test]
+fn layers_are_copied_and_deleted_with_the_keys_that_switch_them_on() {
+    use crate::app::{delete_layer, duplicate_layer};
+    use wikkey_core::{Layer, Profile};
+    let mut p = Profile::new("layers");
+    p.layers.push(Layer { name: "Arrows".into(), ..Layer::default() });
+    p.layers[0].keys.insert(Key::RIGHT_ALT, Action::LayerHold("Arrows".into()));
+    p.layers[0].keys.insert(Key::CAPS_LOCK, Action::TapHold { tap: Box::new(Action::Key(Key::ESCAPE)), hold: Box::new(Action::LayerToggle("arrows".into())), ms: None });
+    let copy = duplicate_layer(&mut p, 1);
+    assert_eq!(p.layers[copy].name, "Arrows copy");
+    let second = duplicate_layer(&mut p, 1);
+    assert_eq!(p.layers[second].name, "Arrows copy 2");
+    delete_layer(&mut p, 1);
+    assert!(p.layer_index("Arrows").is_none());
+    assert!(p.layers[0].keys.is_empty(), "keys that switched the deleted layer on are gone too");
+    assert!(p.problems().is_empty(), "{:?}", p.problems());
+}

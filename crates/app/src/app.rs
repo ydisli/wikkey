@@ -93,6 +93,13 @@ pub struct Wikkey {
     pub(crate) strip_menu: usize,
     /// The height of the content of the key behaviour panel, for its scrolling.
     pub(crate) deck_h: f32,
+    /// The key and the way a new "switched on by" for a layer is being set up with.
+    pub(crate) switch_key: Key,
+    pub(crate) switch_how: usize,
+    /// The layer whose menu is open in the layer tabs.
+    pub(crate) layer_menu: usize,
+    /// When macOS was last asked for the permission.
+    pub(crate) asked_at: Option<f64>,
 }
 
 impl Wikkey {
@@ -141,6 +148,10 @@ impl Wikkey {
             strip_sel: usize::MAX,
             strip_menu: 0,
             deck_h: 0.0,
+            switch_key: Key::RIGHT_ALT,
+            switch_how: 0,
+            layer_menu: 0,
+            asked_at: None,
         };
         app.store.prefs.active = app.profile().name.clone();
         app.read_layout();
@@ -398,6 +409,36 @@ impl Wikkey {
 }
 
 /// Renames a layer everywhere it is mentioned.
+/// Whether an action switches on the layer of that name, itself or in one of its halves.
+pub(crate) fn refers_to_layer(a: &Action, name: &str) -> bool {
+    match a {
+        Action::LayerHold(n) | Action::LayerToggle(n) | Action::LayerOneShot(n) | Action::LayerSwitch(n) => n.eq_ignore_ascii_case(name),
+        Action::TapHold { tap, hold, .. } => refers_to_layer(tap, name) || refers_to_layer(hold, name),
+        Action::TapDance(list) => list.iter().any(|x| refers_to_layer(x, name)),
+        _ => false,
+    }
+}
+
+/// Removes a layer and every key that switched it on, so nothing points at a layer that is gone.
+pub(crate) fn delete_layer(p: &mut Profile, index: usize) {
+    if index == 0 || index >= p.layers.len() {
+        return;
+    }
+    let name = p.layers.remove(index).name;
+    for l in &mut p.layers {
+        l.keys.retain(|_, a| !refers_to_layer(a, &name));
+    }
+}
+
+/// Copies a layer, just after it, under a name not yet taken. Returns where the copy is.
+pub(crate) fn duplicate_layer(p: &mut Profile, index: usize) -> usize {
+    let mut copy = p.layers[index].clone();
+    let base = format!("{} copy", copy.name);
+    copy.name = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} {n}"))).find(|n| p.layer_index(n).is_none()).unwrap_or(base);
+    p.layers.insert(index + 1, copy);
+    index + 1
+}
+
 pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
     let old = p.layers[index].name.clone();
     p.layers[index].name = new.to_string();
