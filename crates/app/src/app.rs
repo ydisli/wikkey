@@ -425,7 +425,7 @@ pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
 
 impl App for Wikkey {
     fn start(&mut self, host: &mut Host) {
-        let main = WindowDesc { title: "Wikkey".into(), width: 1360.0, height: 880.0, min_width: 1040.0, min_height: 680.0, panel: false, autosave: "WikkeyMain".into() };
+        let main = WindowDesc { title: "Wikkey".into(), width: 1280.0, height: 800.0, min_width: 1040.0, min_height: 680.0, panel: false, autosave: "WikkeyMain".into() };
         let panel = WindowDesc { title: "Keyboard".into(), width: 760.0, height: 270.0, min_width: 420.0, min_height: 150.0, panel: true, autosave: "WikkeyKeyboard".into() };
         host.open_window(MAIN, main);
         host.open_window(ONSCREEN, panel);

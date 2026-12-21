@@ -20,5 +20,8 @@ First version.
 - Windows: window and keyboard hook code, type-checked but not yet built or run on a
   Windows machine.
 - iPad and iPhone: an on-screen system keyboard with boards for several languages.
-- Keys drawn as sculpted keycaps on a plate, with five keycap sets to choose from, on
-  macOS, Windows and the iPad keyboard alike.
+- Keys drawn flat, in Wikkey's own lettering; a changed key is printed in the ink of
+  what it now does (another key, a shortcut, text, tap and hold, a layer), with a
+  colour key under the keyboard. Four keycap colourways to choose from.
+- The Keys view starts with a few one-click changes, and the key panel says in words
+  what the chosen key does.

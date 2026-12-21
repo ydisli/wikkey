@@ -9,7 +9,7 @@ use wikkey_ui::ui::KeyPress;
 fn fresh(name: &str) -> (Wikkey, Screen) {
     let home = std::env::temp_dir().join(format!("wikkey-test-{name}-{}", std::process::id()));
     let mut app = Wikkey::new(home, false, false);
-    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1360.0, 880.0, 1.0, false);
+    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1280.0, 800.0, 1.0, false);
     app.start(&mut screen.host);
     screen.step(&mut app, MAIN, Step::Wait(0.1));
     (app, screen)
@@ -69,7 +69,7 @@ fn every_keycap_set_draws_and_is_remembered_by_name() {
         assert_eq!(crate::board::set().id, set.id);
         assert!(screen.picture(&mut app, ONSCREEN).w > 0);
     }
-    assert_eq!(crate::board::set_index("Olive and clay"), crate::board::set_index("olive"));
+    assert_eq!(crate::board::set_index("Umber and paper"), crate::board::set_index("umber"));
     assert_eq!(crate::board::set_index("no such set"), 0, "an unknown name means the default");
 }
 

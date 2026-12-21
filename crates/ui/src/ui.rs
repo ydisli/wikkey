@@ -27,10 +27,6 @@ impl Id {
     }
 }
 
-/// Keycap legend sizes are the height of a capital letter; the system typeface is set
-/// by its point size, of which a capital is about seven tenths.
-pub const LEGEND_TO_POINTS: f32 = 1.4;
-
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Weight {
     Regular,
@@ -84,23 +80,25 @@ impl Theme {
     pub fn dark() -> Theme {
         Theme {
             dark: true,
-            window: rgb(0x121315),
-            panel: rgb(0x1A1B1E),
-            surface: rgb(0x242529),
-            line: rgb(0x2E2F34),
-            text: rgb(0xF2F0EA),
-            text2: rgb(0xA9A7A1),
-            text3: rgb(0x8C8A84),
-            select: rgb(0x393A40),
-            hover: rgb(0x2D2E33),
-            ink: rgb(0xECE9E2),
-            ink_text: rgb(0x16171A),
-            blue: rgb(0x7EA2D0),
-            green: rgb(0x5FB3A0),
-            red: rgb(0xE0694F),
-            ochre: rgb(0xD2A650),
-            madder: rgb(0xC06A7C),
-            brass: rgb(0xD8A441),
+            // A print shop after hours: warm umber darks, paper-coloured text.
+            window: rgb(0x171512),
+            panel: rgb(0x1F1C18),
+            surface: rgb(0x29251F),
+            line: rgb(0x36312A),
+            text: rgb(0xF1EBE0),
+            text2: rgb(0xB2AA9D),
+            text3: rgb(0x8F877B),
+            select: rgb(0x3B362E),
+            hover: rgb(0x2D2924),
+            ink: rgb(0xF1EBE0),
+            ink_text: rgb(0x1B1814),
+            // Marks, lifted printing inks so they read on the dark panels.
+            blue: rgb(0x6F9AD0),
+            green: rgb(0x5CAE95),
+            red: rgb(0xE06A4E),
+            ochre: rgb(0xE0B44A),
+            madder: rgb(0xB98A62),
+            brass: rgb(0xE0B44A),
         }
     }
 }
@@ -481,35 +479,33 @@ impl Ui {
 
     /// Keycap lettering, capitals `size` points tall. Falls back to system text for
     /// characters the lettering does not have, so no script is left out.
-    /// Keycap lettering. Words, letters and digits are set in the system typeface, like
-    /// the print on a real keycap, so every language's letters look alike. Only symbols
-    /// with no letter in them (arrows, media keys) use the drawn keycap symbols.
+    /// Keycap lettering in Wikkey's own drawn typeface. Scripts it does not draw (Cyrillic,
+    /// Greek, CJK, Arabic and the rest) are set in the system typeface at the same height,
+    /// so every language's layout shows.
     pub fn legend(&mut self, r: Rect, text: &str, size: f32, color: Color, align: Align) {
         if text.is_empty() {
             return;
         }
-        if Self::drawn_symbol(text) {
+        if legend::covers(text) {
             let w = legend::width(text, size);
             let x = match align {
                 Align::Left => r.x,
                 Align::Center => r.x + (r.w - w) / 2.0,
                 Align::Right => r.right() - w,
             };
+            // Small lettering gets a slightly heavier stroke so it does not turn grey.
             let weight = legend::REGULAR * self.legend_weight * (1.0 + ((13.0 - size) / 13.0).clamp(0.0, 0.4));
             self.push(Cmd::Legend(text.to_string(), x, r.y + r.h / 2.0 + size / 2.0, size, weight, color));
         } else {
-            self.label(r, text, size * LEGEND_TO_POINTS, Weight::Medium, color, align);
+            self.label(r, text, size * 1.38, Weight::Regular, color, align);
         }
     }
     pub fn legend_width(&self, text: &str, size: f32) -> f32 {
-        if Self::drawn_symbol(text) {
+        if legend::covers(text) {
             legend::width(text, size)
         } else {
-            self.text.measure(text, size * LEGEND_TO_POINTS, Weight::Medium)
+            self.text.measure(text, size * 1.38, Weight::Regular)
         }
-    }
-    fn drawn_symbol(text: &str) -> bool {
-        !text.is_ascii() && !text.chars().any(char::is_alphanumeric) && legend::covers(text)
     }
 
     pub fn push_clip(&mut self, r: Rect) {

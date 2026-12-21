@@ -51,10 +51,6 @@ impl Col {
     pub fn new(x: f32, y: f32, w: f32) -> Col {
         Col { x, y, w, flow: None, kind_at: None }
     }
-    /// A column that flows into `columns` columns of width `w` between `top` and `bottom`.
-    pub fn flowing(x: f32, top: f32, bottom: f32, w: f32, gap: f32, columns: usize) -> Col {
-        Col { x, y: top, w, flow: Some(Flow { top, bottom, gap, column: 0, columns: columns.max(1), deepest: top }), kind_at: None }
-    }
     /// Makes room for something `h` tall: in a flowing column, starts the next column if it
     /// would not fit in this one.
     pub fn fit(&mut self, h: f32) {
@@ -74,10 +70,6 @@ impl Col {
                 self.fit(f.bottom - f.top + 1.0);
             }
         }
-    }
-    /// How far down the content reaches, whichever column went lowest.
-    pub fn deepest(&self) -> f32 {
-        self.flow.map(|f| f.deepest.max(self.y)).unwrap_or(self.y)
     }
     pub fn row(&mut self, h: f32) -> Rect {
         self.fit(h);
