@@ -96,10 +96,10 @@ pub const SETS: [CapSet; 6] = [
     CapSet {
         id: "night",
         name: "Night and aluminium",
-        alpha: ink(0x1D1E20, 0x0D0E0F, 0xF4F2EC, 0xBDBAB2),
-        modifier: ink(0x232426, 0x111213, 0xF4F2EC, 0xBDBAB2),
-        case: rgb(0x5E5C59),
-        plate: rgb(0x0B0B0C),
+        alpha: ink(0x2B2C2F, 0x151618, 0xF6F4EE, 0xC4C1B9),
+        modifier: ink(0x343538, 0x1B1C1E, 0xF6F4EE, 0xC4C1B9),
+        case: rgb(0x6E6962),
+        plate: rgb(0x070708),
         ring: BRASS,
         metal: true,
     },
@@ -253,9 +253,9 @@ fn cap_body(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Look) -
     }
 
     let ink = if look.modifier { set.modifier } else { set.alpha };
-    let side = snap(ui, unit * 0.07);
-    let back = snap(ui, unit * 0.035);
-    let front = snap(ui, unit * 0.13).max(px * 2.0);
+    let side = snap(ui, unit * 0.085);
+    let back = snap(ui, unit * 0.04);
+    let front = snap(ui, unit * 0.15).max(px * 2.0);
     let dip = if look.pressed { snap(ui, unit * 0.06).min(front - px) } else { 0.0 };
     let top = if look.pressed { ink.top.mix(ink.skirt, 0.5) } else { ink.top };
 
@@ -283,7 +283,9 @@ fn cap_body(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Look) -
     }
     let (f0, f1) = (y0 + back + dip, y1 - front + dip);
     for f in &faces {
-        ui.fill_blend(rect(f.x, f.y + px, f.w, f.h - px), face_r, soft(top.mix(WHITE, 0.045)), soft(top.mix(BLACK, 0.035)), f0, f1);
+        let dark = (ink.top.r as u32 + ink.top.g as u32 + ink.top.b as u32) < 384;
+        let (lift, sink) = if dark { (0.07, 0.10) } else { (0.045, 0.035) };
+        ui.fill_blend(rect(f.x, f.y + px, f.w, f.h - px), face_r, soft(top.mix(WHITE, lift)), soft(top.mix(BLACK, sink)), f0, f1);
     }
     faces[0]
 }
@@ -323,11 +325,7 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
     let mut size = if single { unit * 0.31 } else { unit * 0.205 };
     size = size.clamp(5.0, 28.0);
     // Shrink long legends until they fit the cap.
-    let mut w = ui.legend_width(&look.main, size);
-    if w > inner.w && w > 0.0 {
-        size = (size * inner.w / w).max(4.2);
-        w = ui.legend_width(&look.main, size);
-    }
+    let (size, w) = fit_legend(ui, &look.main, size, inner.w);
     let has_sub = !look.sub.is_empty();
     let mut area = face;
     if has_corner {
@@ -361,6 +359,20 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
     }
 }
 
+/// The largest size up to `size` at which a legend fits `room`. Type is set at whole
+/// point sizes, so its width does not shrink in proportion: a few steps make sure.
+fn fit_legend(ui: &Ui, text: &str, mut size: f32, room: f32) -> (f32, f32) {
+    let mut w = ui.legend_width(text, size);
+    for _ in 0..6 {
+        if w <= room || w <= 0.0 || size <= 4.0 {
+            break;
+        }
+        size = (size * room / w * 0.97).max(4.0);
+        w = ui.legend_width(text, size);
+    }
+    (size, w)
+}
+
 /// A cap standing alone on paper: a thin contact shadow keeps it from floating.
 pub fn lone_cap(ui: &mut Ui, r: Rect, unit: f32, look: &Look) {
     let a = if ui.theme.dark { 120 } else { 60 };
@@ -378,10 +390,7 @@ pub fn small_cap(ui: &mut Ui, r: Rect, legend: &str, modifier: bool) {
     let ink = if modifier { set().modifier } else { set().alpha };
     let single = legend.chars().count() <= 1;
     let mut size = if single { r.h * 0.34 } else { r.h * 0.25 };
-    let w = ui.legend_width(legend, size);
-    if w > face.w - 4.0 && w > 0.0 {
-        size *= (face.w - 4.0) / w;
-    }
+    size = fit_legend(ui, legend, size, face.w - 4.0).0;
     let before = ui.legend_weight;
     if set().metal {
         ui.legend_weight = 1.25;
@@ -407,7 +416,7 @@ pub struct Placement {
 }
 
 /// The case round the keys, in key units: the border on each side and the front lip.
-pub const CASE_PAD: f32 = 0.30;
+pub const CASE_PAD: f32 = 0.24;
 pub const CASE_LIP: f32 = 0.10;
 
 /// How a keyboard is set in its surroundings.
@@ -602,15 +611,14 @@ impl LookContext<'_> {
             Action::Key(k) if *k == key => look.main = printed,
             Action::None => look.socket = true,
             other => {
-                look.main = self.short(other);
-                look.corner = printed;
+                // One label per cap. A key that now types another key or a shortcut shows
+                // what it types; anything with more to it keeps its own name. The mark says
+                // it is changed and the key panel says how.
+                look.main = match other {
+                    Action::Key(_) | Action::Chord(_) => self.short(other),
+                    _ => printed,
+                };
                 look.mark = mark_for(other, self.theme);
-                if let Action::TapHold { hold, .. } = other {
-                    look.sub = self.short(hold);
-                }
-                if let Action::TapDance(list) = other {
-                    look.sub = list.get(1).map(|a| self.short(a)).unwrap_or_default();
-                }
             }
         }
         look

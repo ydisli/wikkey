@@ -27,6 +27,10 @@ impl Id {
     }
 }
 
+/// Keycap legend sizes are the height of a capital letter; the system typeface is set
+/// by its point size, of which a capital is about seven tenths.
+pub const LEGEND_TO_POINTS: f32 = 1.4;
+
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Weight {
     Regular,
@@ -477,30 +481,35 @@ impl Ui {
 
     /// Keycap lettering, capitals `size` points tall. Falls back to system text for
     /// characters the lettering does not have, so no script is left out.
+    /// Keycap lettering. Words, letters and digits are set in the system typeface, like
+    /// the print on a real keycap, so every language's letters look alike. Only symbols
+    /// with no letter in them (arrows, media keys) use the drawn keycap symbols.
     pub fn legend(&mut self, r: Rect, text: &str, size: f32, color: Color, align: Align) {
         if text.is_empty() {
             return;
         }
-        if legend::covers(text) {
+        if Self::drawn_symbol(text) {
             let w = legend::width(text, size);
             let x = match align {
                 Align::Left => r.x,
                 Align::Center => r.x + (r.w - w) / 2.0,
                 Align::Right => r.right() - w,
             };
-            // Small lettering gets a slightly heavier stroke so it does not turn grey.
             let weight = legend::REGULAR * self.legend_weight * (1.0 + ((13.0 - size) / 13.0).clamp(0.0, 0.4));
             self.push(Cmd::Legend(text.to_string(), x, r.y + r.h / 2.0 + size / 2.0, size, weight, color));
         } else {
-            self.label(r, text, size * 1.38, Weight::Regular, color, align);
+            self.label(r, text, size * LEGEND_TO_POINTS, Weight::Medium, color, align);
         }
     }
     pub fn legend_width(&self, text: &str, size: f32) -> f32 {
-        if legend::covers(text) {
+        if Self::drawn_symbol(text) {
             legend::width(text, size)
         } else {
-            self.text.measure(text, size * 1.38, Weight::Regular)
+            self.text.measure(text, size * LEGEND_TO_POINTS, Weight::Medium)
         }
+    }
+    fn drawn_symbol(text: &str) -> bool {
+        !text.is_ascii() && !text.chars().any(char::is_alphanumeric) && legend::covers(text)
     }
 
     pub fn push_clip(&mut self, r: Rect) {

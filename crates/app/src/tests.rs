@@ -9,7 +9,7 @@ use wikkey_ui::ui::KeyPress;
 fn fresh(name: &str) -> (Wikkey, Screen) {
     let home = std::env::temp_dir().join(format!("wikkey-test-{name}-{}", std::process::id()));
     let mut app = Wikkey::new(home, false, false);
-    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1320.0, 840.0, 1.0, false);
+    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1360.0, 880.0, 1.0, false);
     app.start(&mut screen.host);
     screen.step(&mut app, MAIN, Step::Wait(0.1));
     (app, screen)

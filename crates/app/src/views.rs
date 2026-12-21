@@ -18,7 +18,7 @@ use wikkey_ui::{pt, rect, Icon, Rect};
 const TOP_H: f32 = 60.0;
 const STRIP_H: f32 = 72.0;
 const INSPECTOR_W: f32 = 320.0;
-const DECK_H: f32 = 190.0;
+const DECK_H: f32 = 176.0;
 const NOTES_H: f32 = 108.0;
 const EDGE: f32 = 16.0;
 /// The margin of the keyboard and the deck from the sides of the window.
@@ -739,11 +739,11 @@ impl Wikkey {
         room.cut_bottom(14.0);
         let dh = ui.animate(Id::new("deck-height"), if self.store.prefs.inspector { DECK_H } else { 0.0 }, 900.0);
         let deck = if dh > 0.5 { Some(room.cut_bottom(dh)) } else { None };
-        room.cut_bottom(12.0);
-        room.cut_top(12.0);
+        room.cut_bottom(10.0);
+        room.cut_top(6.0);
         let content = room.inset_xy(SIDE, 0.0);
-        let guess = place(rect(content.x, room.y, content.w, room.h - 64.0), &form, 84.0);
-        let key_w = 1.3;
+        let guess = place(rect(content.x, room.y, content.w, room.h - 44.0), &form, 96.0);
+        let key_w = 1.7;
         let strip = Form {
             id: "strip",
             name: "strip",
@@ -753,12 +753,12 @@ impl Wikkey {
             caps: extras.iter().enumerate().map(|(i, k)| Cap { key: *k, x: i as f32 * key_w, y: 0.0, w: key_w, h: 1.0, extra: None }).collect(),
         };
         let (sw, sh) = case_size(&strip);
-        let su = (guess.unit * 0.5).clamp(16.0, 28.0).min((content.w - 120.0) / sw.max(1.0)).floor();
+        let su = (guess.unit * 0.36).clamp(20.0, 26.0).min((content.w - 120.0) / sw.max(1.0)).floor();
         let strip_area = if extras.is_empty() { None } else { Some(room.cut_bottom((sh * su).ceil())) };
         if strip_area.is_some() {
-            room.cut_bottom(14.0);
+            room.cut_bottom(10.0);
         }
-        let p = place(rect(content.x, room.y, content.w, room.h), &form, 84.0);
+        let p = place(rect(content.x, room.y, content.w, room.h), &form, 96.0);
         let case = case_rect(p, &form);
         self.board_at = Some(p);
         self.board_unit = p.unit;
