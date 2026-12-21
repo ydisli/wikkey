@@ -32,7 +32,8 @@ const HELP: &str = "Wikkey changes what the keys of a keyboard do.
 For checking the interface without a screen:
   wikkey --render OUT.png [--view keys|shortcuts|combinations|options|try|keyboard]
          [--size WxH] [--scale N] [--dark] [--key NAME] [--row N] [--layer N]
-         [--preset N] [--click X,Y]... [--home FOLDER]
+         [--preset N] [--caps bone|graphite|porcelain|olive|indigo]
+         [--click X,Y]... [--home FOLDER]
   Nothing is written except the picture.";
 
 fn check(path: &str) -> i32 {
@@ -74,9 +75,12 @@ fn render(args: &[String], out: &str) -> i32 {
     app.layer = value("--layer").and_then(|v| v.parse().ok()).unwrap_or(0);
     app.key = value("--key").and_then(|k| Key::from_name(&k));
     app.row = value("--row").and_then(|v| v.parse().ok());
+    if let Some(caps) = value("--caps") {
+        app.store.prefs.caps = board::SETS[board::set_index(&caps)].id.to_string();
+    }
     let (w, h) = value("--size")
         .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
-        .unwrap_or(if window == MAIN { (1180.0, 760.0) } else { (760.0, 270.0) });
+        .unwrap_or(if window == MAIN { (1280.0, 820.0) } else { (760.0, 270.0) });
     let scale = value("--scale").and_then(|v| v.parse().ok()).unwrap_or(2.0);
     let dark = args.iter().any(|a| a == "--dark");
     let mut screen = Screen::new(wikkey_ui::platform::text_system(), w, h, scale, dark);
@@ -107,22 +111,40 @@ fn render(args: &[String], out: &str) -> i32 {
     }
 }
 
-/// The app icon: one keycap of the app's own keyboard, drawn with its own rasteriser.
+/// The app icon: one bone keycap on a graphite plate, drawn by the same code that draws
+/// the keyboards in the app.
 fn icon(out: &str, size: usize) -> i32 {
-    use wikkey_ui::{legend, rect, rgb, Pixmap, Rect};
+    use std::rc::Rc;
+    use wikkey_ui::ui::{NoText, Ui};
+    use wikkey_ui::{legend, rect, Pixmap};
     let mut p = Pixmap::new(size, size);
     let s = size as f32 / 1024.0;
-    let all = Rect::EVERYTHING;
-    // The plate the switch sits in, then the skirt of the cap, then its dished top.
-    p.fill_rect(rect(100.0 * s, 100.0 * s, 824.0 * s, 824.0 * s), 186.0 * s, rgb(0x2F2D2A), all);
-    p.fill_rect(rect(172.0 * s, 160.0 * s, 680.0 * s, 704.0 * s), 96.0 * s, rgb(0xCFC8B8), all);
-    p.fill_rect(rect(212.0 * s, 182.0 * s, 600.0 * s, 580.0 * s), 72.0 * s, rgb(0xF0EBDE), all);
-    let letter = 360.0 * s;
+    let mut ui = Ui::new(Rc::new(NoText));
+    ui.begin_frame(1024.0, 1024.0, s, false, 0.0);
+    board::use_set("bone");
+    let set = board::set();
+    // The plate: a rounded square of the case, its rim lit along the top.
+    let body = rect(100.0, 100.0, 824.0, 824.0);
+    let black = wikkey_ui::rgb(0x000000);
+    let white = wikkey_ui::rgb(0xFFFFFF);
+    ui.shadow(body.offset(0.0, 14.0).inset_xy(10.0, 0.0), 186.0, 28.0, black.alpha(70), Some(body.inset(186.0)));
+    ui.fill(body, 186.0, set.case.mix(black, 0.4));
+    ui.fill(rect(body.x, body.y, body.w, body.h - 22.0), 186.0, set.case.mix(white, 0.22));
+    let face = rect(body.x, body.y + 3.0, body.w, body.h - 25.0);
+    ui.fill_blend(face, 184.0, set.case.mix(white, 0.07), set.case.mix(black, 0.08), face.y, face.bottom());
+    let well = rect(176.0, 168.0, 672.0, 672.0);
+    ui.fill(well, 110.0, set.case.mix(white, 0.1));
+    ui.fill(rect(well.x, well.y, well.w, well.h - 4.0), 110.0, set.plate.mix(black, 0.4));
+    ui.fill(rect(well.x, well.y + 8.0, well.w, well.h - 12.0), 108.0, set.plate);
+    // The cap, a little smaller than its well, with the app's letter.
+    let cap = rect(212.0, 200.0, 600.0, 600.0);
+    let look = board::Look { main: String::new(), ..board::Look::default() };
+    board::draw_cap(&mut ui, cap, None, 600.0, &look);
+    let letter = 300.0;
     let w = legend::width("W", letter);
-    legend::draw(&mut p, "W", (1024.0 * s - w) / 2.0, 472.0 * s + letter / 2.0, letter, legend::REGULAR * 1.05, rgb(0x262522), all);
-    // The mark the app puts on a key that has been changed.
-    let d = 26.0 * s;
-    p.fill_rect(rect(756.0 * s - d, 238.0 * s - d, d * 2.0, d * 2.0), d, rgb(0xC0432B), all);
+    let face_mid = cap.y + 600.0 * 0.035 + (600.0 * (1.0 - 0.035 - 0.13)) / 2.0;
+    ui.legend(rect((1024.0 - w) / 2.0, face_mid - letter / 2.0, w, letter), "W", letter, set.alpha.text, wikkey_ui::ui::Align::Left);
+    ui.render(&mut p);
     match std::fs::write(out, p.to_png()) {
         Ok(()) => 0,
         Err(e) => {

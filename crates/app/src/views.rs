@@ -1,7 +1,8 @@
 //! The main window: toolbar, sidebar, the keyboard, the lists and the inspector.
 
 use crate::app::{rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
-use crate::board::{draw_cap, draw_form, draw_miniature, effective, Look, LookContext};
+use crate::board::{case_rect, case_size, draw_form, draw_miniature, effective, lone_cap, place, Frame, Look, LookContext, Placement, CASE_PAD};
+use wikkey_core::layout::{Cap, Form};
 use crate::editor::{action_editor, chord_editor, key_field, keys_text, parse_keys, small_cap, small_cap_width, Col, Ed};
 use std::sync::OnceLock;
 use wikkey_core::presets::PRESETS;
@@ -12,8 +13,8 @@ use wikkey_ui::shell::Host;
 use wikkey_ui::ui::{Align, Id, Ui, Weight, BODY, SMALL, TITLE};
 use wikkey_ui::{pt, rect, Icon, Rect};
 
-const SIDEBAR_W: f32 = 236.0;
-const INSPECTOR_W: f32 = 308.0;
+const SIDEBAR_W: f32 = 252.0;
+const INSPECTOR_W: f32 = 292.0;
 const NOTES_H: f32 = 150.0;
 const EDGE: f32 = 16.0;
 
@@ -21,6 +22,9 @@ struct PresetInfo {
     name: String,
     description: String,
     home: &'static str,
+    /// The keyboard it is drawn on and what its base layer changes, for its miniature.
+    form: Form,
+    changes: Vec<(Key, Action)>,
 }
 
 fn presets() -> &'static [PresetInfo] {
@@ -30,7 +34,9 @@ fn presets() -> &'static [PresetInfo] {
             .iter()
             .map(|p| {
                 let profile = p.profile();
-                PresetInfo { name: profile.name, description: profile.description, home: p.home }
+                let form = crate::board::form_for(&profile, None);
+                let changes = profile.layers[0].keys.iter().map(|(k, a)| (*k, a.clone())).collect();
+                PresetInfo { name: profile.name, description: profile.description, home: p.home, form, changes }
             })
             .collect()
     })
@@ -93,6 +99,83 @@ fn action_summary(ui: &mut Ui, ctx: &LookContext, r: Rect, action: &Action) {
     }
 }
 
+/// What a changed key does, said short enough for one line of the summary: caps for a
+/// key or a shortcut, a few words for the rest.
+enum Brief {
+    Caps(Chord),
+    Words(String),
+}
+
+fn brief(ctx: &LookContext, key: Key, action: &Action) -> Brief {
+    let words = |a: &Action| -> String {
+        match a {
+            Action::Key(k) => k.title(ctx.flavor),
+            Action::Chord(c) => c.display(ctx.flavor),
+            other => other.describe(ctx.flavor),
+        }
+    };
+    match action {
+        Action::Key(k) => Brief::Caps(Chord { mods: Mods(0), key: *k }),
+        Action::Chord(c) => Brief::Caps(*c),
+        Action::TapHold { tap, hold, .. } => {
+            if **tap == Action::Key(key) {
+                Brief::Words(format!("{} when held", words(hold)))
+            } else {
+                Brief::Words(format!("{} tapped, {} held", words(tap), words(hold)))
+            }
+        }
+        other => Brief::Words(other.describe(ctx.flavor)),
+    }
+}
+
+impl Brief {
+    fn width(&self, ui: &Ui, ctx: &LookContext) -> f32 {
+        match self {
+            Brief::Words(w) => ui.text_width(w, BODY, Weight::Regular),
+            Brief::Caps(c) => chord_width(ui, ctx, 22.0, *c),
+        }
+    }
+    fn draw(&self, ui: &mut Ui, ctx: &LookContext, r: Rect) {
+        match self {
+            Brief::Words(w) => {
+                let c = ui.theme.text;
+                ui.label(r, w, BODY, Weight::Regular, c, Align::Left);
+            }
+            Brief::Caps(c) => {
+                chord_caps(ui, ctx, r.x, r.y + (r.h - 22.0) / 2.0 - 1.0, 22.0, *c);
+            }
+        }
+    }
+}
+
+/// How many lines `paragraph` will need for the text.
+fn wrapped_lines(ui: &Ui, text: &str, size: f32, w: f32) -> usize {
+    let mut lines = 1;
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let trial = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if !line.is_empty() && ui.text_width(&trial, size, Weight::Regular) > w {
+            lines += 1;
+            line = word.to_string();
+        } else {
+            line = trial;
+        }
+    }
+    lines
+}
+
+/// The width of a shortcut drawn as caps.
+fn chord_width(ui: &Ui, ctx: &LookContext, h: f32, chord: Chord) -> f32 {
+    let mac = ctx.flavor == Flavor::Mac;
+    let mut w = 0.0;
+    for (mask, symbol, word) in [(0x111u16, "\u{2303}", "Ctrl"), (0x444, "\u{2325}", "Alt"), (0x222, "\u{21E7}", "Shift"), (0x888, "\u{2318}", "Win")] {
+        if chord.mods.0 & mask != 0 {
+            w += small_cap_width(ui, if mac { symbol } else { word }, h) + 3.0;
+        }
+    }
+    w + small_cap_width(ui, &ctx.key(chord.key), h)
+}
+
 /// One row of the options list: title and detail on the left; returns the place for the
 /// control on the right.
 fn option_row(ui: &mut Ui, x: f32, y: &mut f32, w: f32, title: &str, detail: &str) -> Rect {
@@ -108,6 +191,41 @@ fn option_row(ui: &mut Ui, x: f32, y: &mut f32, w: f32, title: &str, detail: &st
     r
 }
 
+/// One small drawing per keycap set: a letter cap and a modifier cap in their case.
+/// Returns the set chosen with a click.
+fn keycap_swatches(ui: &mut Ui, id: Id, r: Rect, current: usize) -> Option<usize> {
+    let t = ui.theme.clone();
+    let n = crate::board::SETS.len();
+    let gap = 8.0;
+    let w = ((r.w - gap * (n - 1) as f32) / n as f32).min(46.0);
+    let h = 30.0;
+    let mut chosen = None;
+    let before = crate::board::set_index(crate::board::set().id);
+    for i in 0..n {
+        let sw = rect(r.right() - (n - i) as f32 * (w + gap) + gap, r.y + (r.h - h) / 2.0, w, h);
+        let res = ui.interact(id.with(i as u64), sw.inset(-3.0));
+        crate::board::use_set(crate::board::SETS[i].id);
+        let set = crate::board::set();
+        if i == current {
+            ui.border(sw.inset(-3.5), 8.0, 1.5, t.text);
+        } else if res.hovered {
+            ui.border(sw.inset(-3.5), 8.0, 1.0, t.text3);
+        }
+        ui.fill(sw, 5.0, set.case.mix(wikkey_ui::rgb(0x000000), 0.35));
+        ui.fill(rect(sw.x, sw.y, sw.w, sw.h - 1.5), 5.0, set.case);
+        let cap = (sw.h - 8.0).min((sw.w - 11.0) / 2.0);
+        let y = sw.y + 4.0;
+        crate::board::draw_cap(ui, rect(sw.x + 4.0, y, cap, cap), None, cap, &Look::default());
+        crate::board::draw_cap(ui, rect(sw.right() - 4.0 - cap, y, cap, cap), None, cap, &Look { modifier: true, ..Look::default() });
+        ui.tooltip(id.with(100 + i as u64), sw, set.name);
+        if res.clicked {
+            chosen = Some(i);
+        }
+    }
+    crate::board::use_set(crate::board::SETS[before].id);
+    chosen
+}
+
 fn group_title(ui: &mut Ui, x: f32, y: &mut f32, w: f32, title: &str) {
     let t = ui.theme.clone();
     *y += 8.0;
@@ -119,6 +237,7 @@ fn group_title(ui: &mut Ui, x: f32, y: &mut f32, w: f32, title: &str) {
 
 impl Wikkey {
     pub(crate) fn main_window(&mut self, ui: &mut Ui, host: &mut Host) {
+        crate::board::use_set(&self.store.prefs.caps);
         let t = ui.theme.clone();
         let mut area = ui.full();
         let bar = area.cut_top(46.0);
@@ -287,10 +406,17 @@ impl Wikkey {
             }
             let p = &self.store.entries[i].profile;
             let live = selected && self.perm && !self.store.prefs.paused;
-            draw_miniature(ui, rect(row.x + 8.0, row.y + 11.0, 36.0, 26.0), t.text3, live.then_some(t.green));
+            let form = crate::board::form_for(p, self.hardware);
+            let marks: Vec<(Key, wikkey_ui::Color)> = p.layers[0].keys.iter().filter_map(|(k, a)| crate::board::mark_for(a, &t).map(|m| (*k, m))).collect();
+            draw_miniature(ui, rect(row.x + 8.0, row.y + 10.0, 54.0, 28.0), &form, &marks);
             let weight = if selected { Weight::Medium } else { Weight::Regular };
-            ui.label(rect(row.x + 54.0, row.y + 6.0, row.w - 62.0, 18.0), &p.name, BODY, weight, t.text, Align::Left);
-            ui.label(rect(row.x + 54.0, row.y + 24.0, row.w - 62.0, 16.0), &summary(p), SMALL, Weight::Regular, t.text2, Align::Left);
+            let tx = row.x + 72.0;
+            let name_w = ui.text_width(&p.name, BODY, weight).min(row.right() - tx - 22.0);
+            ui.label(rect(tx, row.y + 6.0, row.right() - tx - 22.0, 18.0), &p.name, BODY, weight, t.text, Align::Left);
+            if live {
+                ui.dot(pt(tx + name_w + 8.0, row.y + 15.5), 3.0, t.green);
+            }
+            ui.label(rect(tx, row.y + 25.0, row.right() - tx - 8.0, 16.0), &summary(p), SMALL, Weight::Regular, t.text3, Align::Left);
             if res.clicked {
                 choose = Some(i);
             }
@@ -308,9 +434,17 @@ impl Wikkey {
                 if res.hovered {
                     ui.fill(row, 7.0, t.hover);
                 }
-                ui.icon(Icon::Plus, pt(row.x + 16.0, row.y + 20.0), 10.0, t.text3);
-                ui.label(rect(row.x + 32.0, row.y + 3.0, row.w - 40.0, 18.0), &info.name, BODY, Weight::Regular, t.text, Align::Left);
-                ui.label(rect(row.x + 32.0, row.y + 20.0, row.w - 40.0, 16.0), &info.description, SMALL, Weight::Regular, t.text3, Align::Left);
+                let marks: Vec<(Key, wikkey_ui::Color)> = info.changes.iter().filter_map(|(k, a)| crate::board::mark_for(a, &t).map(|m| (*k, m))).collect();
+                draw_miniature(ui, rect(row.x + 13.0, row.y + 9.0, 46.0, 22.0), &info.form, &marks);
+                let tx = row.x + 72.0;
+                // Adding is one click on the row; under the pointer a + says so.
+                let room = row.right() - tx - if res.hovered { 26.0 } else { 8.0 };
+                ui.label(rect(tx, row.y + 3.0, room, 18.0), &info.name, BODY, Weight::Regular, t.text, Align::Left);
+                ui.label(rect(tx, row.y + 20.0, room, 16.0), &info.description, SMALL, Weight::Regular, t.text3, Align::Left);
+                if res.hovered {
+                    ui.icon(Icon::Plus, pt(row.right() - 13.0, row.y + 20.0), 11.0, t.text);
+                }
+                ui.tooltip(id.with(900 + *i as u64), row, "Add this profile");
                 if res.clicked {
                     add = Some(*i);
                 }
@@ -435,11 +569,6 @@ impl Wikkey {
         }
         extras.extend((0x101..=0x110).map(Key).filter(|k| !form.caps.iter().any(|c| c.key == *k)));
         extras.extend((0x122..=0x124).map(Key));
-        let cap_w = 54.0;
-        let per_row = (((area.w - EDGE * 2.0) / (cap_w + 4.0)).floor() as usize).max(1);
-        let rows = extras.len().div_ceil(per_row);
-        let strip = area.cut_bottom(rows as f32 * 42.0 + 44.0);
-        ui.label(rect(strip.x + EDGE, strip.y + 4.0, 300.0, 20.0), "Keys not in the drawing", SMALL, Weight::Regular, t.text2, Align::Left);
 
         let layer = self.layer.min(profile.layers.len() - 1);
         let selected = self.key;
@@ -460,24 +589,114 @@ impl Wikkey {
             look.pressed = held.contains(&key);
             look
         };
-        let board = area.inset_xy(EDGE, 8.0);
-        if let Some((key, res)) = draw_form(ui, id.with(4), board, &form, 66.0, look_of) {
+
+        // What this layer changes, in the order of the drawing, then the keys outside it.
+        let bound = &profile.layers[layer].keys;
+        let mut changed: Vec<(Key, Action)> = form.caps.iter().filter_map(|c| bound.get(&c.key).map(|a| (c.key, a.clone()))).collect();
+        let mut rest: Vec<(Key, Action)> = bound.iter().filter(|(k, _)| !form.caps.iter().any(|c| c.key == **k)).map(|(k, a)| (*k, a.clone())).collect();
+        rest.sort_by_key(|(k, _)| k.0);
+        changed.extend(rest);
+
+        // The keyboard takes the width, leaving room below for the summary.
+        let side = 22.0;
+        let content = area.inset_xy(side, 0.0);
+        let item_h = 38.0;
+        let cap_h = 26.0;
+        let widest = changed.iter().map(|(k, _)| small_cap_width(ui, &ctx.key(*k), cap_h).min(70.0)).fold(cap_h, f32::max);
+        let briefs: Vec<Brief> = changed.iter().map(|(k, a)| brief(&ctx, *k, a)).collect();
+        // As many columns as the longest line allows, so that lines are not cut.
+        let longest = briefs.iter().map(|b| b.width(ui, &ctx)).fold(0.0, f32::max);
+        let need = 8.0 + widest + 28.0 + 12.0 + longest + 20.0;
+        let cols = (1..=3).rev().find(|c| content.w / *c as f32 >= need && *c <= changed.len().max(1)).unwrap_or(1);
+        let summary_h = 30.0 + changed.len().div_ceil(cols).max(1) as f32 * item_h;
+        let room_guess = (area.h - 20.0 - 240.0 - 36.0).max(120.0);
+        let guess = place(rect(content.x, area.y + 8.0, content.w, room_guess), &form, 76.0);
+
+        // The keys that are on no drawing sit in a small strip case of their own.
+        let su = (guess.unit * 0.62).clamp(22.0, 30.0).round();
+        let key_w = 1.3;
+        let fits = ((content.w / su - CASE_PAD * 2.0) / key_w).floor().max(1.0) as usize;
+        let rows = if extras.len() <= fits { 1 } else { extras.len().div_ceil(fits).max(2) };
+        let per_row = extras.len().div_ceil(rows).max(1);
+        let strip = Form {
+            id: "strip",
+            name: "strip",
+            flavor: form.flavor,
+            width: per_row as f32 * key_w,
+            height: rows as f32,
+            caps: extras.iter().enumerate().map(|(i, k)| Cap { key: *k, x: (i % per_row) as f32 * key_w, y: (i / per_row) as f32, w: key_w, h: 1.0, extra: None }).collect(),
+        };
+        let strip_h = case_size(&strip).1 * su;
+        let extras_h = if extras.is_empty() { 0.0 } else { 30.0 + strip_h + su * 0.4 };
+        let below_h = summary_h + 18.0 + extras_h;
+        let room = (area.h - 20.0 - below_h.min(240.0) - 36.0).max(120.0);
+        let mut p = place(rect(content.x, area.y + 8.0, content.w, room), &form, 76.0);
+        let case = case_rect(p, &form);
+        // The board and what is under it are one group, set a little above the middle.
+        let group_h = case.h + p.unit * 0.5 + 28.0 + below_h;
+        let free = area.h - 16.0 - group_h;
+        let dy = (area.y + 8.0 + free.max(0.0) * 0.38 - case.y).round();
+        p.y += dy;
+        let case = case_rect(p, &form);
+        self.board_at = Some(p);
+        self.board_unit = p.unit;
+        if let Some((key, res)) = draw_form(ui, id.with(4), p, &form, Frame::Case, case, &look_of) {
             if res.pressed {
                 self.key = Some(key);
                 self.store.prefs.inspector = true;
             }
         }
-        for (i, key) in extras.iter().enumerate() {
-            let r = rect(strip.x + EDGE + (i % per_row) as f32 * (cap_w + 4.0), strip.y + 28.0 + (i / per_row) as f32 * 42.0, cap_w, 38.0);
-            let res = ui.interact(id.with(3000 + key.0 as u64), r);
-            let mut look = look_of(*key);
-            look.pressed |= res.held;
-            draw_cap(ui, r, None, 46.0, &look);
+
+        let list = rect(content.x - 8.0, case.bottom() + p.unit * 0.5 + 14.0, content.w + 16.0, 0.0);
+        let list = rect(list.x, list.y, list.w, (area.bottom() - list.y - 4.0).max(40.0));
+        let off = ui.scroll_begin(id.with(5), list, below_h + 16.0);
+        let mut y = list.y + 4.0 - off;
+        let x0 = content.x;
+        ui.label(rect(x0, y, 300.0, 20.0), "On this layer", SMALL, Weight::Regular, t.text2, Align::Left);
+        y += 28.0;
+        if changed.is_empty() {
+            let quiet = if layer == 0 { "Nothing is changed yet. Choose a key above to give it another job." } else { "Nothing is set on this layer yet. Keys left as they are fall through to the layer below." };
+            ui.label(rect(x0, y, content.w, item_h - 6.0), quiet, BODY, Weight::Regular, t.text3, Align::Left);
+        }
+        let col_w = content.w / cols as f32;
+        // Read down each column, then across.
+        let per_col = changed.len().div_ceil(cols).max(1);
+        for (i, ((key, action), b)) in changed.iter().zip(&briefs).enumerate() {
+            let cell = rect(x0 - 8.0 + (i / per_col) as f32 * col_w, y + (i % per_col) as f32 * item_h, col_w - 8.0, item_h - 4.0);
+            let res = ui.interact(id.with(6000 + key.0 as u64), cell);
+            if selected == Some(*key) || res.hovered {
+                ui.fill(cell, 7.0, if selected == Some(*key) { t.select } else { t.hover });
+            }
+            let legend = ctx.key(*key);
+            let cap_w = small_cap_width(ui, &legend, cap_h).min(70.0);
+            small_cap(ui, rect(cell.x + 8.0, cell.y + (cell.h - cap_h) / 2.0 - 1.0, cap_w, cap_h), &legend, look_of(*key).modifier);
+            let ax = cell.x + 8.0 + widest + 14.0;
+            ui.icon(Icon::Arrow, pt(ax, cell.y + cell.h / 2.0), 10.0, t.text3);
+            let tx = ax + 14.0;
+            if let Some(mark) = crate::board::mark_for(action, &t) {
+                ui.dot(pt(tx + 3.0, cell.y + cell.h / 2.0), 3.0, mark);
+            }
+            b.draw(ui, &ctx, rect(tx + 12.0, cell.y, cell.right() - tx - 18.0, cell.h));
             if res.pressed {
                 self.key = Some(*key);
                 self.store.prefs.inspector = true;
             }
         }
+        y += summary_h - 28.0 + 18.0;
+        if !extras.is_empty() {
+            ui.label(rect(x0, y, 300.0, 20.0), "Keys not in the drawing", SMALL, Weight::Regular, t.text2, Align::Left);
+            y += 30.0;
+            let (sw, _) = case_size(&strip);
+            let sp = Placement { unit: su, x: (case.x + (case.w - sw * su) / 2.0).max(x0).round() + CASE_PAD * su, y: (y + CASE_PAD * su).round() };
+            let sc = case_rect(sp, &strip);
+            if let Some((key, res)) = draw_form(ui, id.with(7), sp, &strip, Frame::Strip, sc, &look_of) {
+                if res.pressed {
+                    self.key = Some(key);
+                    self.store.prefs.inspector = true;
+                }
+            }
+        }
+        ui.scroll_end();
         // Asked last, so that a press on a cap or a tab is theirs: only a press on the
         // empty background takes the selection away.
         if ui.interact(id.with(1), whole).pressed {
@@ -514,14 +733,41 @@ impl Wikkey {
         let bound = profile.layers[layer].keys.get(&key).cloned();
         let mut action = bound.clone().unwrap_or(Action::Transparent);
 
-        let head = col.row(58.0);
-        let look = ctx.look(key, &action);
-        draw_cap(ui, rect(head.x, head.y, 58.0, 58.0), None, 58.0, &look);
-        ui.label(rect(head.x + 72.0, head.y + 8.0, head.w - 72.0, 22.0), &key.title(flavor), TITLE, Weight::Medium, t.text, Align::Left);
+        // A portrait of the key, about twice its size on the board, with its name beside it.
+        let size = (self.board_unit * 2.0).clamp(76.0, 104.0).round();
+        let head = col.row(size);
+        let mut look = ctx.look(key, &action);
+        if bound.is_none() && layer > 0 {
+            let below = effective(&profile, &(0..profile.layers.len()).map(|i| i < layer).collect::<Vec<_>>(), key);
+            look = if profile.layers[layer].block { ctx.look(key, &Action::None) } else { ctx.look(key, &below) };
+        }
+        lone_cap(ui, rect(head.x, head.y, size, size), size, &look);
+        let tx = head.x + size + 18.0;
+        let tw = head.right() - tx;
+        let mid = head.y + size / 2.0;
+        let now = match &bound {
+            Some(a) => match brief(&ctx, key, a) {
+                Brief::Words(w) => w,
+                Brief::Caps(_) => a.describe(flavor),
+            },
+            None if layer == 0 => "Does what it always did".to_string(),
+            None if profile.layers[layer].block => "Does nothing on this layer".to_string(),
+            None => "Falls through to the layer below".to_string(),
+        };
+        // The name, what the key does now (wrapped, never cut) and the layer, as one block
+        // centred on the portrait.
+        let lines = wrapped_lines(ui, &now, BODY, tw).min(3);
+        let block = 22.0 + lines as f32 * 19.0 + 20.0;
+        let top = (mid - block / 2.0).max(head.y);
+        ui.label(rect(tx, top, tw, 22.0), &key.title(flavor), TITLE, Weight::Medium, t.text, Align::Left);
+        ui.paragraph(rect(tx, top + 22.0, tw, 60.0), &now, BODY, t.text2);
         let on = format!("On the layer {}", profile.layers[layer].name);
-        ui.label(rect(head.x + 72.0, head.y + 30.0, head.w - 72.0, 18.0), &on, SMALL, Weight::Regular, t.text2, Align::Left);
-        col.gap(8.0);
+        ui.label(rect(tx, top + 24.0 + lines as f32 * 19.0, tw, 16.0), &on, SMALL, Weight::Regular, t.text3, Align::Left);
+        col.gap(10.0);
+        ui.hrule(col.x, col.y, col.w, t.line);
+        col.gap(14.0);
         col.heading(ui, "What it does");
+        self.what_it_does = Some(rect(col.x, col.y, col.w, 28.0));
 
         let layers: Vec<String> = profile.layers.iter().map(|l| l.name.clone()).collect();
         let profiles: Vec<String> = self.store.names().into_iter().filter(|n| *n != profile.name).collect();
@@ -997,6 +1243,11 @@ impl Wikkey {
         }
 
         group_title(ui, x, &mut y, w, "Wikkey");
+        let current = crate::board::set_index(&self.store.prefs.caps);
+        let r = option_row(ui, x, &mut y, w, "Keycaps", crate::board::SETS[current].name);
+        if let Some(i) = keycap_swatches(ui, id.with(80), r, current) {
+            self.store.prefs.caps = crate::board::SETS[i].id.to_string();
+        }
         let r = option_row(ui, x, &mut y, w, "Open at login", "Starts in the background, with its mark in the menu bar.");
         let mut auto = self.autostart;
         if ui.toggle(id.with(70), rect(r.right() - 32.0, r.y, 32.0, r.h), &mut auto) && self.live {
@@ -1072,8 +1323,9 @@ impl Wikkey {
         let log = area.cut_bottom(log_h);
         let layers = self.tester.layers();
         let held = self.tester.held.clone();
-        let board = area.inset_xy(EDGE, 6.0);
-        draw_form(ui, id.with(2), board, &form, 60.0, |key| {
+        let board = area.inset_xy(22.0, 10.0);
+        let p = place(rect(board.x, board.y, board.w, board.h - 22.0), &form, 64.0);
+        draw_form(ui, id.with(2), p, &form, Frame::Case, board, |key| {
             let action = effective(&profile, &layers, key);
             let mut look = ctx.look(key, &action);
             look.pressed = held.contains(&key);
@@ -1119,6 +1371,7 @@ impl Wikkey {
     // ---- the on-screen keyboard ----------------------------------------------------------
 
     pub(crate) fn onscreen_window(&mut self, ui: &mut Ui, host: &mut Host) {
+        crate::board::use_set(&self.store.prefs.caps);
         let t = ui.theme.clone();
         let id = Id::new("onscreen");
         let profile = self.profile().clone();
@@ -1134,7 +1387,8 @@ impl Wikkey {
         let paused = self.store.prefs.paused;
         let held = self.snap.physical.clone();
         let latched = self.latched.clone();
-        let hit = draw_form(ui, id.with(1), area.inset(8.0), &form, 80.0, |key| {
+        let p = place(area, &form, 80.0);
+        let hit = draw_form(ui, id.with(1), p, &form, Frame::Fill, area, |key| {
             let action = if paused { Action::Transparent } else { effective(&profile, &layers, key) };
             let mut look = ctx.look(key, &action);
             look.pressed = held.contains(&key) || latched.contains(&key);

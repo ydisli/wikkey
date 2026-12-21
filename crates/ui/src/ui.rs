@@ -179,6 +179,8 @@ impl Input {
 
 enum Cmd {
     Rect(Rect, f32, Color),
+    Blend(Rect, f32, Color, Color, f32, f32),
+    Shadow(Rect, f32, f32, Color, Option<Rect>),
     Border(Rect, f32, f32, Color),
     Line(Vec<Point>, f32, Color),
     Convex(Vec<Point>, Color),
@@ -386,6 +388,16 @@ impl Ui {
     pub fn fill(&mut self, r: Rect, radius: f32, c: Color) {
         self.push(Cmd::Rect(r, radius, c));
     }
+    /// A rounded rectangle whose colour runs from `top` at `y0` to `bottom` at `y1`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fill_blend(&mut self, r: Rect, radius: f32, top: Color, bottom: Color, y0: f32, y1: f32) {
+        self.push(Cmd::Blend(r, radius, top, bottom, y0, y1));
+    }
+    /// A soft shadow of a rounded rectangle, fading out over `soft` points. Nothing is
+    /// drawn inside `hole`, the part a solid shape will cover.
+    pub fn shadow(&mut self, r: Rect, radius: f32, soft: f32, c: Color, hole: Option<Rect>) {
+        self.push(Cmd::Shadow(r, radius, soft, c, hole));
+    }
     pub fn border(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
         self.push(Cmd::Border(r, radius, width, c));
     }
@@ -526,6 +538,8 @@ impl Ui {
             for cmd in layer {
                 match cmd {
                     Cmd::Rect(r, radius, c) => p.fill_rect(r.scale(s), radius * s, *c, clip),
+                    Cmd::Blend(r, radius, top, bottom, y0, y1) => p.fill_rect_blend(r.scale(s), radius * s, *top, *bottom, y0 * s, y1 * s, clip),
+                    Cmd::Shadow(r, radius, soft, c, hole) => p.shadow_rect(r.scale(s), radius * s, soft * s, *c, hole.map(|h| h.scale(s)), clip),
                     Cmd::Border(r, radius, w, c) => p.stroke_rect(r.scale(s), radius * s, w * s, *c, clip),
                     Cmd::Line(pts, w, c) => {
                         let px: Vec<Point> = pts.iter().map(|q| pt(q.x * s, q.y * s)).collect();

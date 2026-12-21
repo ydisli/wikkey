@@ -21,11 +21,14 @@ pub struct Prefs {
     pub paused: bool,
     pub onscreen: bool,
     pub active: String,
+    /// The keycap set the keyboards are drawn in, by its short name. Empty or unknown
+    /// means the default set.
+    pub caps: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { sidebar: true, inspector: true, bottom: false, view: 0, paused: false, onscreen: false, active: String::new() }
+        Prefs { sidebar: true, inspector: true, bottom: false, view: 0, paused: false, onscreen: false, active: String::new(), caps: String::new() }
     }
 }
 
@@ -100,6 +103,7 @@ impl Store {
                 prefs.onscreen = flag("onscreen", false);
                 prefs.view = v.get("view").and_then(Value::as_u32).unwrap_or(0).min(4) as usize;
                 prefs.active = v.get("active").and_then(Value::as_str).unwrap_or("").to_string();
+                prefs.caps = v.get("keycaps").and_then(Value::as_str).unwrap_or("").to_string();
             }
         }
         let first_run = entries.is_empty();
@@ -190,6 +194,7 @@ impl Store {
                 ("bottom".into(), Value::Bool(p.bottom)),
                 ("paused".into(), Value::Bool(p.paused)),
                 ("onscreen".into(), Value::Bool(p.onscreen)),
+                ("keycaps".into(), Value::str(p.caps.clone())),
             ]);
             std::fs::create_dir_all(&self.dir).map_err(|err| format!("Could not create the settings folder: {err}"))?;
             std::fs::write(self.dir.join("state.json"), v.pretty()).map_err(|err| format!("Could not save the settings: {err}"))?;
@@ -214,6 +219,7 @@ mod tests {
         assert_eq!(s.entries[i].profile.name, "My keyboard 2");
         s.prefs.active = "My keyboard 2".into();
         s.prefs.bottom = true;
+        s.prefs.caps = "graphite".into();
         s.save().unwrap();
         s.entries[i].profile.name = "Çalışma / Work".into();
         s.save().unwrap();
@@ -223,6 +229,7 @@ mod tests {
         names.sort();
         assert_eq!(names, vec!["My keyboard", "Çalışma / Work"]);
         assert!(s2.prefs.bottom);
+        assert_eq!(s2.prefs.caps, "graphite");
         assert!(dir.join("profiles/çalışma-work.json").exists());
         assert!(!dir.join("profiles/my-keyboard-2.json").exists());
         let mut s3 = s2;

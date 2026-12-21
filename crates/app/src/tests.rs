@@ -9,7 +9,7 @@ use wikkey_ui::ui::KeyPress;
 fn fresh(name: &str) -> (Wikkey, Screen) {
     let home = std::env::temp_dir().join(format!("wikkey-test-{name}-{}", std::process::id()));
     let mut app = Wikkey::new(home, false, false);
-    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1180.0, 760.0, 1.0, false);
+    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1280.0, 820.0, 1.0, false);
     app.start(&mut screen.host);
     screen.step(&mut app, MAIN, Step::Wait(0.1));
     (app, screen)
@@ -24,11 +24,15 @@ fn click(app: &mut Wikkey, screen: &mut Screen, x: f32, y: f32) {
 fn a_key_can_be_switched_off_and_put_back_with_undo() {
     let (mut app, mut screen) = fresh("disable");
     let a = Key::from_name("a").unwrap();
-    click(&mut app, &mut screen, 346.0, 385.0);
+    // Asks the drawing where the A cap is, rather than guessing.
+    let at = app.board_at.expect("the Keys view placed its keyboard");
+    let cap = crate::board::key_rect(at, &app.form(), a).expect("the drawing has an A key").center();
+    click(&mut app, &mut screen, cap.x, cap.y);
     assert_eq!(app.key, Some(a), "clicking the A cap selects it");
     // The "What it does" menu, then its second line, "Does nothing".
-    click(&mut app, &mut screen, 1026.0, 173.0);
-    click(&mut app, &mut screen, 956.0, 234.0);
+    let menu = app.what_it_does.expect("the inspector shows what the key does");
+    click(&mut app, &mut screen, menu.x + 20.0, menu.y + menu.h / 2.0);
+    click(&mut app, &mut screen, menu.x + 40.0, menu.bottom() + 4.0 + 4.0 + 26.0 * 1.5);
     assert_eq!(app.profile().layers[0].keys.get(&a), Some(&Action::None));
     assert!(app.profile().problems().is_empty());
     app.menu(20, &mut screen.host);
@@ -53,6 +57,19 @@ fn every_ready_made_profile_draws_in_every_view() {
         }
         screen.picture(&mut app, ONSCREEN);
     }
+}
+
+#[test]
+fn every_keycap_set_draws_and_is_remembered_by_name() {
+    let (mut app, mut screen) = fresh("caps");
+    for set in crate::board::SETS.iter() {
+        app.store.prefs.caps = set.id.to_string();
+        screen.step(&mut app, MAIN, Step::Wait(0.1));
+        assert_eq!(crate::board::set().id, set.id);
+        assert!(screen.picture(&mut app, ONSCREEN).w > 0);
+    }
+    assert_eq!(crate::board::set_index("Olive and clay"), crate::board::set_index("olive"));
+    assert_eq!(crate::board::set_index("no such set"), 0, "an unknown name means the default");
 }
 
 #[test]

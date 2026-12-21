@@ -59,133 +59,355 @@ pub struct Look {
     pub faint: bool,
 }
 
-pub struct CapColors {
+/// The colours of one kind of cap in a set: the top it is touched on, the skirt round its
+/// sides and the inks of its legends.
+#[derive(Copy, Clone)]
+pub struct CapInk {
     pub top: Color,
     pub skirt: Color,
     pub text: Color,
     pub text2: Color,
 }
 
-pub fn cap_colors(t: &Theme, modifier: bool) -> CapColors {
-    match (t.dark, modifier) {
-        (false, false) => CapColors { top: rgb(0xEFEADD), skirt: rgb(0xD2CCBD), text: rgb(0x262522), text2: rgb(0x7B766B) },
-        (false, true) => CapColors { top: rgb(0xBDB9AE), skirt: rgb(0xA29E93), text: rgb(0x262522), text2: rgb(0x625E55) },
-        (true, false) => CapColors { top: rgb(0x55524C), skirt: rgb(0x403E39), text: rgb(0xF1EEE6), text2: rgb(0xAAA69C) },
-        (true, true) => CapColors { top: rgb(0x383632), skirt: rgb(0x2B2A27), text: rgb(0xE4E1D9), text2: rgb(0x96928A) },
+/// A keycap set, named for what it is made of: the letter caps, the modifier caps, the
+/// case they sit in and the plate under them.
+#[derive(Copy, Clone)]
+pub struct CapSet {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub alpha: CapInk,
+    pub modifier: CapInk,
+    pub case: Color,
+    pub plate: Color,
+    /// The ring round a selected key, drawn on the plate.
+    pub ring: Color,
+}
+
+const fn ink(top: u32, skirt: u32, text: u32, text2: u32) -> CapInk {
+    CapInk { top: rgb(top), skirt: rgb(skirt), text: rgb(text), text2: rgb(text2) }
+}
+
+pub const SETS: [CapSet; 5] = [
+    CapSet {
+        id: "bone",
+        name: "Bone and slate",
+        alpha: ink(0xE9E4D8, 0xC4BDAD, 0x2A2925, 0x7A7468),
+        modifier: ink(0x8E9088, 0x6E7069, 0x1E1F1C, 0x45463F),
+        case: rgb(0x2E2F31),
+        plate: rgb(0x1C1D1F),
+        ring: rgb(0xF4F0E6),
+    },
+    CapSet {
+        id: "graphite",
+        name: "Graphite",
+        alpha: ink(0x3C3D40, 0x28292B, 0xE6E2D8, 0x9C9991),
+        modifier: ink(0x2B2C2E, 0x1C1D1E, 0xE6E2D8, 0x8F8C85),
+        case: rgb(0x161718),
+        plate: rgb(0x0C0C0D),
+        ring: rgb(0xE6E2D8),
+    },
+    CapSet {
+        id: "porcelain",
+        name: "Porcelain and aluminium",
+        alpha: ink(0xF3F2EE, 0xCFCDC6, 0x55565A, 0x8E8F92),
+        modifier: ink(0xD6D6D2, 0xAEAEA9, 0x55565A, 0x7C7D80),
+        case: rgb(0xC6C8CA),
+        plate: rgb(0x6C6F73),
+        ring: rgb(0x26272A),
+    },
+    CapSet {
+        id: "olive",
+        name: "Olive and clay",
+        alpha: ink(0xD9D0BA, 0xB3A88E, 0x2E2B24, 0x7A715F),
+        modifier: ink(0x5F6751, 0x464D3B, 0xECE8DC, 0xB7BAA8),
+        case: rgb(0x33362F),
+        plate: rgb(0x1E201B),
+        ring: rgb(0xF2EEE2),
+    },
+    CapSet {
+        id: "indigo",
+        name: "Indigo and paper",
+        alpha: ink(0xEDEAE3, 0xC9C4B8, 0x23262D, 0x737680),
+        modifier: ink(0x2C4064, 0x1D2B46, 0xE9E7E1, 0xA7B0C2),
+        case: rgb(0x20242C),
+        plate: rgb(0x111318),
+        ring: rgb(0xF2EFE8),
+    },
+];
+
+/// The index of a set by its short name or its full name; the default set if unknown.
+pub fn set_index(name: &str) -> usize {
+    let n = name.trim().to_lowercase();
+    SETS.iter().position(|s| s.id == n || s.name.to_lowercase() == n || s.name.to_lowercase().replace(' ', "-") == n).unwrap_or(0)
+}
+
+thread_local! {
+    static SET: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Chooses the set every keycap is drawn in from now on (in this thread).
+pub fn use_set(name: &str) {
+    SET.with(|s| s.set(set_index(name)));
+}
+
+pub fn set() -> &'static CapSet {
+    &SETS[SET.with(|s| s.get()).min(SETS.len() - 1)]
+}
+
+const WHITE: Color = rgb(0xFFFFFF);
+const BLACK: Color = rgb(0x000000);
+
+/// Rounds a length to whole device pixels, never below one.
+fn snap(ui: &Ui, v: f32) -> f32 {
+    ((v * ui.scale).round() / ui.scale).max(ui.px())
+}
+
+fn snap_rect(ui: &Ui, r: Rect) -> Rect {
+    let s = ui.scale;
+    let (x0, y0) = ((r.x * s).round() / s, (r.y * s).round() / s);
+    let (x1, y1) = ((r.right() * s).round() / s, (r.bottom() * s).round() / s);
+    rect(x0, y0, x1 - x0, y1 - y0)
+}
+
+/// Draws the body of a keycap and returns its top face (of the main piece). The cap is
+/// a skirt, the footprint seen from slightly above and in front, and a top face inset
+/// from it: a little at the back, more at the sides, most at the front.
+fn cap_body(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Look) -> Rect {
+    let t = ui.theme.clone();
+    let set = set();
+    let px = ui.px();
+    let r = snap_rect(ui, r);
+    let extra = extra.map(|q| snap_rect(ui, q));
+    let pieces: Vec<Rect> = std::iter::once(r).chain(extra).collect();
+    let (y0, y1) = pieces.iter().fold((f32::MAX, f32::MIN), |(a, b), q| (a.min(q.y), b.max(q.bottom())));
+    let skirt_r = (unit * 0.12).max(1.5);
+    let face_r = (unit * 0.10).max(1.0);
+    let plate = set.plate;
+    // Faint caps recede into the plate they stand on.
+    let soft = |c: Color| if look.faint { plate.mix(c, 0.5) } else { c };
+
+    if look.selected {
+        let (gap, ring) = (snap(ui, 1.0), snap(ui, 2.0));
+        for q in &pieces {
+            ui.fill(q.inset(-(gap + ring)), skirt_r + gap + ring, set.ring);
+        }
+        for q in &pieces {
+            ui.fill(q.inset(-gap), skirt_r + gap, plate);
+        }
     }
+
+    if look.socket {
+        // A pulled cap: an empty well in the plate, the switch housing, its opening and
+        // the stem standing in it, cross-shaped on top.
+        let fade = if look.faint { 0.5 } else { 1.0 };
+        for q in &pieces {
+            ui.fill(*q, skirt_r, plate.mix(BLACK, 0.45).fade(fade));
+        }
+        for q in &pieces {
+            // The far wall of the well is in shade: the floor starts a little lower.
+            ui.fill(rect(q.x, q.y + snap(ui, unit * 0.03), q.w, q.h - snap(ui, unit * 0.03)), skirt_r, plate.mix(BLACK, 0.18).fade(fade));
+        }
+        let c = r.center();
+        let s = snap(ui, (unit * 0.62).min(r.h * 0.66).min(r.w * 0.66));
+        let housing = snap_rect(ui, rect(c.x - s / 2.0, c.y - s / 2.0, s, s));
+        ui.fill(housing, s * 0.1, plate.mix(WHITE, 0.24).fade(fade));
+        ui.fill(rect(housing.x, housing.y + px, housing.w, housing.h - px), s * 0.1, plate.mix(WHITE, 0.13).fade(fade));
+        let opening = snap_rect(ui, housing.inset(s * 0.15));
+        ui.fill(opening, s * 0.05, plate.mix(BLACK, 0.5).fade(fade));
+        let b = snap(ui, s * 0.48);
+        let base = snap_rect(ui, rect(c.x - b / 2.0, c.y - b / 2.0, b, b));
+        ui.fill(base, b * 0.18, rgb(0x1A1615).fade(fade));
+        let len = b * 0.8;
+        let th = snap(ui, (b * 0.27).max(1.0));
+        let stem = t.red.mix(rgb(0x5A4A44), 0.3).fade(fade);
+        let lit = t.red.mix(WHITE, 0.15).mix(rgb(0x5A4A44), 0.3).fade(fade);
+        let bar_h = snap_rect(ui, rect(c.x - len / 2.0, c.y - th / 2.0, len, th));
+        let bar_v = snap_rect(ui, rect(c.x - th / 2.0, c.y - len / 2.0, th, len));
+        for bar in [bar_h, bar_v] {
+            ui.fill(bar, th * 0.15, stem);
+        }
+        // A sliver of light on the top edges says the bars stand up.
+        ui.fill(rect(bar_h.x, bar_h.y, bar_h.w, px), 0.0, lit);
+        ui.fill(rect(bar_v.x, bar_v.y, bar_v.w, px), 0.0, lit);
+        return housing;
+    }
+
+    let ink = if look.modifier { set.modifier } else { set.alpha };
+    let side = snap(ui, unit * 0.07);
+    let back = snap(ui, unit * 0.035);
+    let front = snap(ui, unit * 0.13).max(px * 2.0);
+    let dip = if look.pressed { snap(ui, unit * 0.06).min(front - px) } else { 0.0 };
+    let top = if look.pressed { ink.top.mix(ink.skirt, 0.5) } else { ink.top };
+
+    // The thin dark line where the skirt meets the plate. Only its lowest rows show, so
+    // only they are drawn.
+    for q in &pieces {
+        ui.push_clip(rect(q.x, q.bottom() - skirt_r, q.w, skirt_r + px * 2.0));
+        ui.fill(q.offset(0.0, px), skirt_r, soft(plate.mix(BLACK, 0.55)));
+        ui.pop_clip();
+    }
+    // The skirt: the sides catch a little more light than the front.
+    let side_c = soft(ink.skirt.mix(ink.top, 0.38));
+    let front_c = soft(ink.skirt);
+    for q in &pieces {
+        ui.fill_blend(*q, skirt_r, side_c, front_c, y0, y1);
+    }
+    let faces: Vec<Rect> = pieces.iter().map(|q| rect(q.x + side, q.y + back + dip, q.w - side * 2.0, q.h - back - front)).collect();
+    // A one-pixel highlight along the top edge, then the face, shaded as if dished.
+    // A pressed cap sinks out of the light: no highlight on its edge.
+    let shine = if look.pressed { soft(top) } else { soft(top.mix(WHITE, if ink.top.r as u32 + ink.top.g as u32 + ink.top.b as u32 > 384 { 0.55 } else { 0.16 })) };
+    for f in &faces {
+        ui.push_clip(rect(f.x, f.y, f.w, face_r + px * 2.0));
+        ui.fill(*f, face_r, shine);
+        ui.pop_clip();
+    }
+    let (f0, f1) = (y0 + back + dip, y1 - front + dip);
+    for f in &faces {
+        ui.fill_blend(rect(f.x, f.y + px, f.w, f.h - px), face_r, soft(top.mix(WHITE, 0.045)), soft(top.mix(BLACK, 0.035)), f0, f1);
+    }
+    faces[0]
 }
 
 /// Draws one keycap in the rectangle `r` (and `extra`, for L-shaped Enter keys).
 pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Look) {
-    let t = ui.theme.clone();
-    let radius = (unit * 0.1).clamp(2.0, 7.0);
-    let fade = if look.faint { 0.42 } else { 1.0 };
-    // Faint caps are mixed into the window colour, not made see-through, so the two
-    // pieces of an L-shaped key do not show where they overlap.
-    let window = t.window;
-    let soft = |c: Color| if look.faint { window.mix(c, 0.42) } else { c };
+    let face = cap_body(ui, r, extra, unit, look);
     if look.socket {
-        // A switch with no cap on it: the plate, the housing and the cross of the stem.
-        for q in std::iter::once(r).chain(extra) {
-            ui.fill(q, radius, soft(t.panel.mix(t.line, 0.5)));
-            ui.border(q, radius, ui.px(), t.line.mix(t.text3, 0.5).fade(fade));
-        }
-        let c = r.center();
-        let s = (unit * 0.2).min(r.h * 0.3);
-        let housing = rect(c.x - s, c.y - s, s * 2.0, s * 2.0);
-        ui.border(housing, s * 0.3, 1.0, t.text3.fade(0.7 * fade));
-        let k = s * 0.45;
-        ui.line(pt(c.x - k, c.y), pt(c.x + k, c.y), 1.3, t.text3.fade(fade));
-        ui.line(pt(c.x, c.y - k), pt(c.x, c.y + k), 1.3, t.text3.fade(fade));
-    } else {
-        let c = cap_colors(&t, look.modifier);
-        let press = if look.pressed { 1.0 } else { 0.0 };
-        let top_color = if look.pressed { c.top.mix(c.skirt, 0.75) } else { c.top };
-        let side = (unit * 0.045).clamp(1.0, 3.0);
-        let lip = (unit * 0.1).clamp(2.0, 6.0) * (1.0 - 0.6 * press);
-        for q in std::iter::once(r).chain(extra) {
-            ui.fill(q, radius, soft(c.skirt));
-        }
-        for q in std::iter::once(r).chain(extra) {
-            let face = rect(q.x + side, q.y + side * 0.6 + press, q.w - side * 2.0, q.h - side * 0.6 - lip);
-            ui.fill(face, (radius - 1.0).max(1.0), soft(top_color));
-        }
-        let face = rect(r.x + side, r.y + side * 0.6 + press, r.w - side * 2.0, r.h - side * 0.6 - lip);
-        let pad = (unit * 0.11).max(2.0);
-        let inner = face.inset_xy(pad, pad * 0.7);
-        let text = c.text.fade(fade);
-        let text2 = c.text2.fade(fade);
-        let has_corner = !look.corner.is_empty();
-        if has_corner {
-            let mut size = (unit * 0.125).clamp(4.5, 8.0);
-            let room = if look.mark.is_some() { inner.w - unit * 0.14 } else { inner.w };
-            let natural = ui.legend_width(&look.corner, size);
-            if natural > room && natural > 0.0 {
-                size = (size * room / natural).max(4.0);
-            }
-            let w = ui.legend_width(&look.corner, size).min(room);
-            ui.push_clip(rect(face.x, face.y, inner.x - face.x + room, face.h));
-            ui.legend(rect(inner.x, inner.y, w, size * 1.4), &look.corner, size, text2, Align::Left);
-            ui.pop_clip();
-        }
-        let single = look.main.chars().count() <= 1;
-        let mut size = if single { unit * 0.27 } else { unit * 0.165 };
-        size = size.clamp(5.0, 22.0);
-        // Shrink long legends until they fit the cap.
-        let mut w = ui.legend_width(&look.main, size);
-        if w > inner.w && w > 0.0 {
-            size = (size * inner.w / w).max(4.2);
-            w = ui.legend_width(&look.main, size);
-        }
-        let has_sub = !look.sub.is_empty();
-        let mut area = face;
-        if has_corner {
-            area.y += unit * 0.1;
-            area.h -= unit * 0.1;
-        }
-        if has_sub {
-            area.h -= unit * 0.2;
-        }
-        ui.push_clip(face);
-        if w <= inner.w + 0.5 {
-            ui.legend(area, &look.main, size, text, Align::Center);
-        } else {
-            ui.legend(rect(inner.x, area.y, inner.w, area.h), &look.main, size, text, Align::Left);
-        }
-        if has_sub {
-            let mut s = (unit * 0.125).clamp(4.5, 9.0);
-            let sw = ui.legend_width(&look.sub, s);
-            if sw > inner.w {
-                s = (s * inner.w / sw).max(4.0);
-            }
-            let line = rect(face.x, face.bottom() - unit * 0.27, face.w, unit * 0.22);
-            ui.legend(line, &look.sub, s, text2, Align::Center);
-        }
-        ui.pop_clip();
-        if let Some(mark) = look.mark {
-            let d = (unit * 0.055).clamp(1.8, 3.4);
-            ui.dot(pt(face.right() - pad * 0.9 - d * 0.2, face.y + pad * 0.9 + d * 0.2), d, mark.fade(fade));
-        }
+        return;
     }
-    if look.selected {
-        for q in std::iter::once(r).chain(extra) {
-            ui.border(q.inset(-2.5), radius + 2.5, 1.8, t.ink);
+    let set = set();
+    let ink = if look.modifier { set.modifier } else { set.alpha };
+    let soft = |c: Color| if look.faint { set.plate.mix(c, 0.5) } else { c };
+    let text = soft(ink.text);
+    let text2 = soft(ink.text2);
+    let pad = (unit * 0.085).max(1.5);
+    let inner = face.inset_xy(pad, pad * 0.75);
+    let has_corner = !look.corner.is_empty();
+    if has_corner {
+        let mut size = (unit * 0.12).clamp(4.5, 9.0);
+        let room = if look.mark.is_some() { inner.w - unit * 0.14 } else { inner.w };
+        let natural = ui.legend_width(&look.corner, size);
+        if natural > room && natural > 0.0 {
+            size = (size * room / natural).max(4.0);
         }
+        let w = ui.legend_width(&look.corner, size).min(room);
+        ui.push_clip(rect(face.x, face.y, inner.x - face.x + room, face.h));
+        ui.legend(rect(inner.x, inner.y, w, size * 1.4), &look.corner, size, text2, Align::Left);
+        ui.pop_clip();
+    }
+    let single = look.main.chars().count() <= 1;
+    let mut size = if single { unit * 0.25 } else { unit * 0.15 };
+    size = size.clamp(5.0, 24.0);
+    // Shrink long legends until they fit the cap.
+    let mut w = ui.legend_width(&look.main, size);
+    if w > inner.w && w > 0.0 {
+        size = (size * inner.w / w).max(4.2);
+        w = ui.legend_width(&look.main, size);
+    }
+    let has_sub = !look.sub.is_empty();
+    let mut area = face;
+    if has_corner {
+        area.y += unit * 0.1;
+        area.h -= unit * 0.1;
+    }
+    if has_sub {
+        area.h -= unit * 0.2;
+    }
+    ui.push_clip(face);
+    if w <= inner.w + 0.5 {
+        ui.legend(area, &look.main, size, text, Align::Center);
+    } else {
+        ui.legend(rect(inner.x, area.y, inner.w, area.h), &look.main, size, text, Align::Left);
+    }
+    if has_sub {
+        let mut s = (unit * 0.12).clamp(4.5, 9.0);
+        let sw = ui.legend_width(&look.sub, s);
+        if sw > inner.w {
+            s = (s * inner.w / sw).max(4.0);
+        }
+        let line = rect(face.x, face.bottom() - unit * 0.25, face.w, unit * 0.2);
+        ui.legend(line, &look.sub, s, text2, Align::Center);
+    }
+    ui.pop_clip();
+    if let Some(mark) = look.mark {
+        let d = (unit * 0.05).clamp(1.8, 3.6);
+        let mark = if look.faint { set.plate.mix(mark, 0.6) } else { mark };
+        ui.dot(pt(face.right() - pad - d * 0.2, face.y + pad * 0.8 + d * 0.6), d, mark);
     }
 }
 
-/// How a form is placed in an area: the size of one key unit and the top-left corner.
-#[derive(Copy, Clone)]
+/// A cap standing alone on paper: a thin contact shadow keeps it from floating.
+pub fn lone_cap(ui: &mut Ui, r: Rect, unit: f32, look: &Look) {
+    let a = if ui.theme.dark { 120 } else { 60 };
+    ui.shadow(r.offset(0.0, unit * 0.04).inset_xy(unit * 0.03, 0.0), unit * 0.12, (unit * 0.1).max(1.5), BLACK.alpha(a), Some(r.inset(unit * 0.15)));
+    draw_cap(ui, r, None, unit, look);
+}
+
+/// A small cap with one legend, sized for list rows and buttons.
+pub fn small_cap(ui: &mut Ui, r: Rect, legend: &str, modifier: bool) {
+    let look = Look { modifier, ..Look::default() };
+    let unit = r.h;
+    let a = if ui.theme.dark { 120 } else { 60 };
+    ui.shadow(r.offset(0.0, 0.8).inset_xy(0.6, 0.0), unit * 0.14, 1.6, BLACK.alpha(a), Some(r.inset(unit * 0.2)));
+    let face = cap_body(ui, r, None, unit, &look);
+    let ink = if modifier { set().modifier } else { set().alpha };
+    let single = legend.chars().count() <= 1;
+    let mut size = if single { r.h * 0.34 } else { r.h * 0.25 };
+    let w = ui.legend_width(legend, size);
+    if w > face.w - 4.0 && w > 0.0 {
+        size *= (face.w - 4.0) / w;
+    }
+    ui.legend(face, legend, size.max(4.0), ink.text, Align::Center);
+}
+
+/// The width a small cap needs for its legend.
+pub fn small_cap_width(ui: &Ui, legend: &str, h: f32) -> f32 {
+    let single = legend.chars().count() <= 1;
+    let size = if single { h * 0.34 } else { h * 0.25 };
+    (ui.legend_width(legend, size) + 12.0).max(h)
+}
+
+/// How a form is placed in an area: the size of one key unit and the top-left corner of
+/// the key field. The case is drawn round it.
+#[derive(Copy, Clone, Debug)]
 pub struct Placement {
     pub unit: f32,
     pub x: f32,
     pub y: f32,
 }
 
+/// The case round the keys, in key units: the border on each side and the front lip.
+pub const CASE_PAD: f32 = 0.30;
+pub const CASE_LIP: f32 = 0.10;
+
+/// How a keyboard is set in its surroundings.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum Frame {
+    /// A case standing on the window, with its shadow.
+    Case,
+    /// The area is the case: it fills it to the edges.
+    Fill,
+    /// A small companion case beside a keyboard, with only a light shadow.
+    Strip,
+}
+
+/// The whole size of a form in its case, in key units.
+pub fn case_size(form: &Form) -> (f32, f32) {
+    (form.width + CASE_PAD * 2.0, form.height + CASE_PAD * 2.0 + CASE_LIP)
+}
+
 pub fn place(area: Rect, form: &Form, max_unit: f32) -> Placement {
-    let unit = (area.w / form.width).min(area.h / form.height).min(max_unit).max(8.0);
+    let (cw, ch) = case_size(form);
+    let unit = (area.w / cw).min(area.h / ch).min(max_unit).max(6.0);
     let unit = (unit * 2.0).floor() / 2.0;
-    Placement { unit, x: (area.x + (area.w - form.width * unit) / 2.0).round(), y: (area.y + (area.h - form.height * unit) / 2.0).round() }
+    let x = area.x + (area.w - cw * unit) / 2.0 + CASE_PAD * unit;
+    let y = area.y + (area.h - ch * unit) / 2.0 + CASE_PAD * unit;
+    Placement { unit, x: x.round(), y: y.round() }
+}
+
+/// The rectangle of the case of a placed form.
+pub fn case_rect(p: Placement, form: &Form) -> Rect {
+    let (cw, ch) = case_size(form);
+    rect(p.x - CASE_PAD * p.unit, p.y - CASE_PAD * p.unit, cw * p.unit, ch * p.unit)
 }
 
 pub fn cap_rects(p: Placement, cap: &Cap) -> (Rect, Option<Rect>) {
@@ -194,19 +416,87 @@ pub fn cap_rects(p: Placement, cap: &Cap) -> (Rect, Option<Rect>) {
     (make(cap.x, cap.y, cap.w, cap.h), cap.extra.map(|(x, y, w, h)| make(x, y, w, h)))
 }
 
+/// Where the cap of a key is, if the form has it.
+#[cfg(test)]
+pub fn key_rect(p: Placement, form: &Form, key: Key) -> Option<Rect> {
+    form.caps.iter().find(|c| c.key == key).map(|c| cap_rects(p, c).0)
+}
+
+/// The case and the recessed plate the caps stand in.
+fn draw_case(ui: &mut Ui, p: Placement, form: &Form, frame: Frame, area: Rect) {
+    let set = set();
+    let u = p.unit;
+    let px = ui.px();
+    let case = if frame == Frame::Fill { area } else { snap_rect(ui, case_rect(p, form)) };
+    let rad = if frame == Frame::Fill { 0.0 } else { u * 0.22 };
+    let lip = if frame == Frame::Fill { 0.0 } else { snap(ui, u * CASE_LIP) };
+    if frame != Frame::Fill {
+        let (strength, fall) = match (frame, ui.theme.dark) {
+            (Frame::Case, true) => (120, 0.45),
+            (Frame::Case, false) => (46, 0.45),
+            (_, true) => (80, 0.25),
+            (_, false) => (28, 0.25),
+        };
+        ui.shadow(case.offset(0.0, u * fall * 0.27).inset_xy(u * 0.05, 0.0), rad, u * fall, BLACK.alpha(strength), Some(case.inset(rad * 0.3 + px)));
+        if ui.theme.dark {
+            // On a dark desk the rim of the case catches the light, so its outline reads.
+            ui.fill(case.inset(-px), rad + px, set.case.mix(WHITE, 0.16));
+        }
+        // The front lip, and the lit rim along the top: only the bands that show.
+        ui.push_clip(rect(case.x, case.bottom() - lip - rad - px, case.w, lip + rad + px));
+        ui.fill(case, rad, set.case.mix(BLACK, 0.38));
+        ui.pop_clip();
+        ui.push_clip(rect(case.x, case.y, case.w, rad + px * 2.0));
+        ui.fill(rect(case.x, case.y, case.w, case.h - lip), rad, set.case.mix(WHITE, 0.2));
+        ui.pop_clip();
+    }
+    let body = rect(case.x, case.y + if frame != Frame::Fill { px } else { 0.0 }, case.w, case.h - lip - if frame != Frame::Fill { px } else { 0.0 });
+    // The plate sits a little below the rim: its far wall is in shade, its near wall lit.
+    let well = snap_rect(ui, rect(p.x - u * 0.07, p.y - u * 0.07, form.width * u + u * 0.14, form.height * u + u * 0.14));
+    let wr = u * 0.07;
+    // The body is drawn only round the plate, which covers the rest.
+    let inner = well.inset(wr + px);
+    for band in [
+        rect(case.x, case.y, case.w, inner.y - case.y),
+        rect(case.x, inner.bottom(), case.w, case.bottom() - inner.bottom()),
+        rect(case.x, inner.y, inner.x - case.x, inner.h),
+        rect(inner.right(), inner.y, case.right() - inner.right(), inner.h),
+    ] {
+        ui.push_clip(band);
+        ui.fill_blend(body, rad, set.case.mix(WHITE, 0.05), set.case.mix(BLACK, 0.05), body.y, body.bottom());
+        ui.pop_clip();
+    }
+    ui.push_clip(rect(well.x, well.bottom() - wr - px * 2.0, well.w, wr + px * 2.0));
+    ui.fill(well, wr, set.case.mix(WHITE, 0.09));
+    ui.pop_clip();
+    ui.push_clip(rect(well.x, well.y, well.w, wr + px * 3.0));
+    ui.fill(rect(well.x, well.y, well.w, well.h - px), wr, set.plate.mix(BLACK, 0.4));
+    ui.pop_clip();
+    ui.fill(rect(well.x, well.y + px * 2.0, well.w, well.h - px * 3.0), wr, set.plate);
+}
+
 /// Draws a whole keyboard and reports the key under the pointer with what happened to it.
-pub fn draw_form(ui: &mut Ui, id: Id, area: Rect, form: &Form, max_unit: f32, mut look: impl FnMut(Key) -> Look) -> Option<(Key, Response)> {
-    let p = place(area, form, max_unit);
+pub fn draw_form(ui: &mut Ui, id: Id, p: Placement, form: &Form, frame: Frame, area: Rect, mut look: impl FnMut(Key) -> Look) -> Option<(Key, Response)> {
+    draw_case(ui, p, form, frame, area);
     let mut hit = None;
+    let mut last = None;
     for cap in &form.caps {
         let (r, extra) = cap_rects(p, cap);
         let res = ui.interact(id.with(cap.key.0 as u64), r);
         let mut l = look(cap.key);
         l.pressed |= res.held;
-        draw_cap(ui, r, extra, p.unit, &l);
+        if l.selected {
+            // Drawn last, so its ring is not covered by the keys next to it.
+            last = Some((r, extra, l));
+        } else {
+            draw_cap(ui, r, extra, p.unit, &l);
+        }
         if res.hovered || res.held || res.clicked {
             hit = Some((cap.key, res));
         }
+    }
+    if let Some((r, extra, l)) = last {
+        draw_cap(ui, r, extra, p.unit, &l);
     }
     hit
 }
@@ -317,14 +607,24 @@ pub fn effective(profile: &Profile, layers_on: &[bool], key: Key) -> Action {
 pub fn form_for(profile: &Profile, hardware: Option<&str>) -> Form {
     let id = profile.settings.form.as_str();
     if wikkey_core::layout::FORMS.iter().any(|(f, _)| *f == id) {
-        return wikkey_core::layout::form(id);
+        return form_by_id(id);
     }
     let shape = hardware.unwrap_or("ansi");
     if cfg!(target_os = "macos") {
-        wikkey_core::layout::form(&format!("mac-compact-{shape}"))
+        form_by_id(&format!("mac-compact-{shape}"))
     } else {
-        wikkey_core::layout::form(if shape == "iso" { "pc-tkl-iso" } else { "pc-tkl-ansi" })
+        form_by_id(if shape == "iso" { "pc-tkl-iso" } else { "pc-tkl-ansi" })
     }
+}
+
+thread_local! {
+    static FORMS: std::cell::RefCell<HashMap<String, Form>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// A form by its name, built once and then copied: the sidebar asks for one per row and
+/// per frame.
+fn form_by_id(id: &str) -> Form {
+    FORMS.with(|f| f.borrow_mut().entry(id.to_string()).or_insert_with(|| wikkey_core::layout::form(id)).clone())
 }
 
 pub fn flavor_for(profile: &Profile, form: &Form) -> Flavor {
@@ -335,21 +635,35 @@ pub fn flavor_for(profile: &Profile, form: &Form) -> Flavor {
     }
 }
 
-/// A small drawing of a keyboard for list rows: rows of dots, with one in colour.
-pub fn draw_miniature(ui: &mut Ui, r: Rect, color: Color, mark: Option<Color>) {
-    let t = ui.theme.clone();
-    ui.fill(r, 5.0, t.surface);
-    ui.border(r, 5.0, ui.px(), t.line);
-    let rows = [5, 5, 4];
-    let cell = (r.w - 10.0) / 5.0;
-    for (j, n) in rows.iter().enumerate() {
-        let y = r.y + 6.5 + j as f32 * ((r.h - 13.0) / 2.0);
-        for i in 0..*n {
-            let w = if j == 2 && i == 1 { cell * 2.0 - 2.0 } else { cell - 2.0 };
-            let skip = if j == 2 && i > 1 { cell } else { 0.0 };
-            let x = r.x + 5.0 + i as f32 * cell + skip + 1.0;
-            let c = if j == 1 && i == 0 { mark.unwrap_or(color) } else { color };
-            ui.fill(rect(x, y - 1.5, w, 3.0), 1.2, c);
+/// A small true picture of a keyboard for list rows: the case and its rows of caps in
+/// the current set, the changed keys tinted with their marks.
+pub fn draw_miniature(ui: &mut Ui, r: Rect, form: &Form, marks: &[(Key, Color)]) {
+    let set = set();
+    let (cw, ch) = case_size(form);
+    let s = ui.scale;
+    let u = (r.w / cw).min(r.h / ch);
+    let (w, h) = (cw * u, ch * u);
+    let case = snap_rect(ui, rect(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h));
+    let px = ui.px();
+    ui.fill(case, u * 0.35, set.case.mix(BLACK, 0.35));
+    ui.fill(rect(case.x, case.y, case.w, case.h - px), u * 0.35, set.case);
+    let ox = case.x + CASE_PAD * u;
+    let oy = case.y + CASE_PAD * u;
+    ui.fill(snap_rect(ui, rect(ox - px, oy - px, form.width * u + px * 2.0, form.height * u + px * 2.0)), 0.0, set.plate);
+    let edge = |v: f32| (v * s).round() / s;
+    for cap in &form.caps {
+        let modifier = !matches!(
+            cap.key.info().map(|i| i.group),
+            Some(wikkey_core::Group::Letter | wikkey_core::Group::Digit | wikkey_core::Group::Symbol | wikkey_core::Group::Intl)
+        ) && cap.key != Key::SPACE;
+        let ink = if modifier { set.modifier } else { set.alpha };
+        let color = marks.iter().find(|m| m.0 == cap.key).map(|m| ink.top.mix(m.1, 0.8)).unwrap_or(ink.top);
+        for (x, y, cw, chh) in std::iter::once((cap.x, cap.y, cap.w, cap.h)).chain(cap.extra) {
+            let x0 = edge(ox + x * u);
+            let y0 = edge(oy + y * u);
+            let x1 = edge(ox + (x + cw) * u) - px;
+            let y1 = edge(oy + (y + chh) * u) - px;
+            ui.fill(rect(x0, y0, (x1 - x0).max(px), (y1 - y0).max(px)), 0.0, color);
         }
     }
 }

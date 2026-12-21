@@ -81,6 +81,11 @@ pub struct Wikkey {
     pub(crate) autostart: bool,
     pub(crate) inspector_h: f32,
     pub(crate) options_h: f32,
+    /// Where the Keys view last drew the keyboard, and the size of its keys.
+    pub(crate) board_at: Option<crate::board::Placement>,
+    pub(crate) board_unit: f32,
+    /// Where the key inspector last drew its "What it does" menu.
+    pub(crate) what_it_does: Option<wikkey_ui::Rect>,
 }
 
 impl Wikkey {
@@ -122,6 +127,9 @@ impl Wikkey {
             autostart: live && crate::autostart::enabled(),
             inspector_h: 0.0,
             options_h: 0.0,
+            board_at: None,
+            board_unit: 48.0,
+            what_it_does: None,
         };
         app.store.prefs.active = app.profile().name.clone();
         app.read_layout();
@@ -142,7 +150,12 @@ impl Wikkey {
     }
 
     /// Reads what the system's layout prints on the keys, if it changed.
+    /// Without a screen (pictures, tests) the built-in US legends and the ANSI shape are
+    /// used, so that nothing depends on the machine.
     pub(crate) fn read_layout(&mut self) {
+        if !self.live {
+            return;
+        }
         let name = wikkey_hook::layout_name();
         if name != self.legends.layout || self.legends.layout.is_empty() {
             self.legends = Legends::load(name, |k| wikkey_hook::legend(k, false, false));
@@ -401,7 +414,7 @@ pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
 
 impl App for Wikkey {
     fn start(&mut self, host: &mut Host) {
-        let main = WindowDesc { title: "Wikkey".into(), width: 1180.0, height: 760.0, min_width: 940.0, min_height: 600.0, panel: false, autosave: "WikkeyMain".into() };
+        let main = WindowDesc { title: "Wikkey".into(), width: 1280.0, height: 820.0, min_width: 980.0, min_height: 600.0, panel: false, autosave: "WikkeyMain".into() };
         let panel = WindowDesc { title: "Keyboard".into(), width: 760.0, height: 270.0, min_width: 420.0, min_height: 150.0, panel: true, autosave: "WikkeyKeyboard".into() };
         host.open_window(MAIN, main);
         host.open_window(ONSCREEN, panel);

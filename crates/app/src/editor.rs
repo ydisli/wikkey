@@ -1,7 +1,7 @@
 //! The controls that edit what a key does: the key picker, the shortcut editor and the
 //! editor for every kind of action.
 
-use crate::board::{cap_colors, LookContext};
+use crate::board::LookContext;
 use wikkey_core::{Action, Chord, Flavor, Group, Key, Mods, Step};
 use wikkey_ui::ui::{Align, Id, Ui, Weight, BODY, SMALL};
 use wikkey_ui::{pt, rect, Icon, Rect};
@@ -39,7 +39,9 @@ impl Col {
     pub fn gap(&mut self, h: f32) {
         self.y += h;
     }
+    /// A small grey title over a group of controls, with a little air above it.
     pub fn heading(&mut self, ui: &mut Ui, text: &str) {
+        self.y += 6.0;
         let c = ui.theme.text2;
         let r = rect(self.x, self.y, self.w, 18.0);
         ui.label(r, text, SMALL, Weight::Regular, c, Align::Left);
@@ -55,27 +57,7 @@ impl Col {
     }
 }
 
-/// A tiny keycap with a legend, for buttons and list rows.
-pub fn small_cap(ui: &mut Ui, r: Rect, legend: &str, modifier: bool) {
-    let c = cap_colors(&ui.theme, modifier);
-    ui.fill(r, 4.0, c.skirt);
-    let face = rect(r.x + 1.0, r.y + 0.5, r.w - 2.0, r.h - 3.0);
-    ui.fill(face, 3.0, c.top);
-    let single = legend.chars().count() <= 1;
-    let mut size = if single { r.h * 0.36 } else { r.h * 0.26 };
-    let w = ui.legend_width(legend, size);
-    if w > face.w - 6.0 && w > 0.0 {
-        size *= (face.w - 6.0) / w;
-    }
-    ui.legend(face, legend, size.max(4.0), c.text, Align::Center);
-}
-
-/// The width a small cap needs for its legend.
-pub fn small_cap_width(ui: &Ui, legend: &str, h: f32) -> f32 {
-    let single = legend.chars().count() <= 1;
-    let size = if single { h * 0.36 } else { h * 0.26 };
-    (ui.legend_width(legend, size) + 12.0).max(h)
-}
+pub use crate::board::{small_cap, small_cap_width};
 
 fn is_modifier_cap(key: Key) -> bool {
     !matches!(key.info().map(|i| i.group), Some(Group::Letter | Group::Digit | Group::Symbol | Group::Intl))

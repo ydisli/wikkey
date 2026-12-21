@@ -197,10 +197,18 @@ impl Pixmap {
 
     /// Rounded rectangle. `ring` > 0 draws only a border of that width, inside the edge.
     fn rounded(&mut self, r: Rect, radius: f32, ring: f32, c: Color, clip: Rect) {
-        if c.a == 0 || r.is_empty() {
+        self.rounded_blend(r, radius, ring, c, c, 0.0, 0.0, clip);
+    }
+
+    /// A rounded rectangle whose colour runs from `top` at `y0` to `bottom` at `y1`.
+    #[allow(clippy::too_many_arguments)]
+    fn rounded_blend(&mut self, r: Rect, radius: f32, ring: f32, top: Color, bottom: Color, y0: f32, y1: f32, clip: Rect) {
+        if (top.a == 0 && bottom.a == 0) || r.is_empty() {
             return;
         }
         let Some(s) = self.bounds(r, clip) else { return };
+        let plain = top == bottom;
+        let span = (y1 - y0).max(1e-3);
         let (hx, hy) = (r.w / 2.0, r.h / 2.0);
         let (cx, cy) = (r.x + hx, r.y + hy);
         let rad = radius.min(hx).min(hy).max(0.0);
@@ -223,6 +231,7 @@ impl Pixmap {
         let inner1 = ((r.right() - edge).floor() as i32).clamp(inner0, s.x1);
         for y in s.y0..s.y1 {
             let py = y as f32 + 0.5;
+            let c = if plain { top } else { top.mix(bottom, (py - y0) / span) };
             for x in s.x0..inner0 {
                 self.blend(x, y, c, cover(dist(x as f32 + 0.5, py)));
             }
@@ -244,6 +253,51 @@ impl Pixmap {
 
     pub fn stroke_rect(&mut self, r: Rect, radius: f32, width: f32, c: Color, clip: Rect) {
         self.rounded(r, radius, width.max(0.1), c, clip);
+    }
+
+    /// A rounded rectangle filled with a vertical blend from `top` (at `y0`) to `bottom`
+    /// (at `y1`). The blend runs over the given span, not the rectangle, so that several
+    /// pieces of one shape share a single blend.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fill_rect_blend(&mut self, r: Rect, radius: f32, top: Color, bottom: Color, y0: f32, y1: f32, clip: Rect) {
+        self.rounded_blend(r, radius, 0.0, top, bottom, y0, y1, clip);
+    }
+
+    /// The soft shadow of a rounded rectangle: full strength inside, falling to nothing
+    /// `soft` pixels outside the edge. Pixels inside `hole` are left alone; pass the part
+    /// that will be covered anyway, so the shadow costs only its rim.
+    pub fn shadow_rect(&mut self, r: Rect, radius: f32, soft: f32, c: Color, hole: Option<Rect>, clip: Rect) {
+        if c.a == 0 || r.is_empty() {
+            return;
+        }
+        let soft = soft.max(0.5);
+        let Some(s) = self.bounds(r.inset(-soft), clip) else { return };
+        let (hx, hy) = (r.w / 2.0, r.h / 2.0);
+        let (cx, cy) = (r.x + hx, r.y + hy);
+        let rad = radius.min(hx).min(hy).max(0.0);
+        let (h0, h1) = match hole {
+            Some(h) => ((h.x.ceil() as i32, h.y.ceil() as i32), (h.right().floor() as i32, h.bottom().floor() as i32)),
+            None => ((0, 0), (0, 0)),
+        };
+        for y in s.y0..s.y1 {
+            let py = y as f32 + 0.5;
+            let qy = (py - cy).abs() - (hy - rad);
+            let in_hole_row = y >= h0.1 && y < h1.1;
+            let mut x = s.x0;
+            while x < s.x1 {
+                if in_hole_row && x >= h0.0 && x < h1.0 {
+                    x = h1.0;
+                    continue;
+                }
+                let px = x as f32 + 0.5;
+                let qx = (px - cx).abs() - (hx - rad);
+                let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - rad;
+                // A smooth step from the edge outwards: soft at the tail, firm near the shape.
+                let t = (1.0 - (d + soft * 0.15) / soft).clamp(0.0, 1.0);
+                self.blend(x, y, c, t * t * (3.0 - 2.0 * t));
+                x += 1;
+            }
+        }
     }
 
     /// A stroke of round-ended segments through the points.
@@ -424,5 +478,32 @@ mod tests {
         let png = p.to_png();
         assert_eq!(&png[1..4], b"PNG");
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn a_blend_runs_over_its_span() {
+        let mut p = Pixmap::new(20, 40);
+        p.clear(rgb(0x808080));
+        // Two pieces of one shape share the span 0..40, so they meet without a step.
+        p.fill_rect_blend(rect(0.0, 0.0, 20.0, 20.0), 0.0, rgb(0xFFFFFF), rgb(0x000000), 0.0, 40.0, Rect::EVERYTHING);
+        p.fill_rect_blend(rect(0.0, 20.0, 20.0, 20.0), 0.0, rgb(0xFFFFFF), rgb(0x000000), 0.0, 40.0, Rect::EVERYTHING);
+        let at = |y: usize| p.data[(y * p.w + 10) * 4] as i32;
+        assert!(at(0) > 245 && at(39) < 10);
+        assert!((at(19) - at(20)).abs() <= 8, "no seam where the pieces meet");
+        assert!(at(10) > at(30));
+    }
+
+    #[test]
+    fn a_shadow_fades_outwards_and_keeps_its_hole() {
+        let mut p = Pixmap::new(60, 60);
+        p.clear(rgb(0xFFFFFF));
+        let box_ = rect(15.0, 15.0, 30.0, 30.0);
+        p.shadow_rect(box_, 4.0, 10.0, rgb(0x000000).alpha(128), Some(box_.inset(6.0)), Rect::EVERYTHING);
+        let at = |x: usize, y: usize| p.data[(y * p.w + x) * 4] as i32;
+        assert_eq!(at(30, 30), 255, "the hole is untouched");
+        assert!(at(30, 17) < 140, "full strength just inside the edge");
+        assert!(at(30, 50) > at(30, 46), "lighter further out");
+        assert_eq!(at(30, 58), 255, "nothing past the soft edge");
+        assert_eq!(at(2, 2), 255);
     }
 }
