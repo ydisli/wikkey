@@ -88,7 +88,8 @@ The file only needs to say what differs from the usual.
   a swipe down on the letters or shift layer types the key's `symbols` output.
   `"swipe": ""` turns the swipe off for that key.
 - **A layer with no output.** A `character` key that types nothing on a layer
-  is drawn there as an empty socket and does nothing.
+  is drawn there as an empty socket (a pulled cap: the switch and its stem)
+  and does nothing.
 
 ### Roles
 

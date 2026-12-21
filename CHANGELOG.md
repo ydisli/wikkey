@@ -19,4 +19,6 @@ First version.
   given other jobs.
 - Windows: window and keyboard hook code, type-checked but not yet built or run on a
   Windows machine.
-- iPad: an on-screen system keyboard with boards for several languages.
+- iPad and iPhone: an on-screen system keyboard with boards for several languages.
+- Keys drawn as sculpted keycaps on a plate, with five keycap sets to choose from, on
+  macOS, Windows and the iPad keyboard alike.

@@ -64,10 +64,12 @@ struct KeyboardPreview: UIViewRepresentable {
 
 /// A board drawn small, legends included, so layouts can be told apart at a glance.
 struct BoardMiniature: View {
+    @EnvironmentObject private var library: Library
     var board: Board
 
     private var miniatureOptions: Options {
         var options = Options()
+        options.keycaps = library.options.keycaps
         options.gap = 3
         options.swipeHints = false
         return options
@@ -79,7 +81,23 @@ struct BoardMiniature: View {
     var body: some View {
         KeyboardPreview(board: board, options: miniatureOptions)
             .aspectRatio(aspect, contentMode: .fit)
+            .padding(5)
+            .background(Color(uiColor: Palette.caps(library.options.keycaps).plate))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// A keycap set drawn small: a letter cap and a working cap on the set's plate.
+struct KeycapSwatch: UIViewRepresentable {
+    var keycaps: Options.Keycaps
+
+    func makeUIView(context: Context) -> KeycapSwatchView {
+        KeycapSwatchView(frame: .zero)
+    }
+
+    func updateUIView(_ view: KeycapSwatchView, context: Context) {
+        view.keycaps = keycaps
     }
 }
 

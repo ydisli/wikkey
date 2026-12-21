@@ -126,8 +126,7 @@ struct BoardScreen: View {
                         }
                     }
                     .aspectRatio(aspect(entry.board), contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     Text(entry.builtIn
                          ? "Built-in boards stay as they are. Make a copy to change its keys."
                          : "Tap a key to change what it types, what it offers when held, its width, or to disable it. An empty socket is a key that does nothing.")
@@ -149,6 +148,7 @@ struct BoardScreen: View {
         var options = Options()
         options.legend = library.options.legend
         options.gap = library.options.gap
+        options.keycaps = library.options.keycaps
         return options
     }
 

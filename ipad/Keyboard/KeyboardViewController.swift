@@ -28,7 +28,8 @@ final class KeyboardViewController: UIInputViewController {
     override func loadView() {
         let root = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
         root.allowsSelfSizing = true
-        root.backgroundColor = Palette.paper
+        // The keyboard is the case: the set's plate runs edge to edge under the caps.
+        root.backgroundColor = Palette.caps(snapshot.options.keycaps).plate
         inputView = root
     }
 
@@ -123,6 +124,7 @@ final class KeyboardViewController: UIInputViewController {
         guard !snapshot.boards.isEmpty else { return }
         boardIndex = min(boardIndex, snapshot.boards.count - 1)
         engine.options = snapshot.options
+        inputView?.backgroundColor = Palette.caps(snapshot.options.keycaps).plate
         engine.board = snapshot.boards[boardIndex].board
         engine.spaceLabel = snapshot.boards.count > 1 ? snapshot.boards[boardIndex].board.name : nil
         keyboardView.oneHandedSide = nil

@@ -477,9 +477,25 @@ do {
     check(decoded.numberRow && decoded.oneHanded == .left, "known keys are read")
     equal(decoded.holdDelay, Options().holdDelay, "a wrong type falls back to the default")
     equal(decoded.autoCapitalise, true, "missing keys take their defaults")
+    equal(decoded.keycaps, .bone, "a missing keycap set is Bone and slate")
+    equal(Options().keycaps, .bone, "the default keycap set is Bone and slate")
+    let odd = try! JSONDecoder().decode(Options.self, from: Data("{\"keycaps\": \"marble\", \"click\": false}".utf8))
+    equal(odd.keycaps, .bone, "an unknown keycap set falls back to the default")
+    check(!odd.click, "an unknown keycap set does not spoil the other options")
+    let wrongType = try! JSONDecoder().decode(Options.self, from: Data("{\"keycaps\": 3}".utf8))
+    equal(wrongType.keycaps, .bone, "a keycap set of the wrong type falls back to the default")
+    let byName = try! JSONDecoder().decode(Options.self, from: Data("{\"keycaps\": \"Olive and clay\"}".utf8))
+    equal(byName.keycaps, .olive, "a keycap set can be named in full")
+    for set in Options.Keycaps.allCases {
+        var chosen = Options()
+        chosen.keycaps = set
+        let again = try! JSONDecoder().decode(Options.self, from: JSONEncoder().encode(chosen))
+        equal(again.keycaps, set, "the keycap set \(set.name) survives writing and reading")
+    }
     var options = Options()
     options.split = true
     options.legend = 1.2
+    options.keycaps = .indigo
     let snapshot = KeyboardSnapshot(options: options, boards: [.init(id: "turkish-q", board: turkish), .init(id: "own-1", board: english)])
     let read = KeyboardSnapshot(data: snapshot.data())
     equal(read, snapshot, "the snapshot survives writing and reading")

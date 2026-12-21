@@ -10,6 +10,35 @@ struct Options: Equatable, Codable {
         case off, left, right
     }
 
+    /// The keycap set the keys are drawn in, the same five sets as the desktop app.
+    /// Named for what the caps are made of; each has its own plate under the keys.
+    enum Keycaps: String, Codable, CaseIterable {
+        case bone, graphite, porcelain, olive, indigo
+
+        var name: String {
+            switch self {
+            case .bone: return "Bone and slate"
+            case .graphite: return "Graphite"
+            case .porcelain: return "Porcelain and aluminium"
+            case .olive: return "Olive and clay"
+            case .indigo: return "Indigo and paper"
+            }
+        }
+
+        /// A set by its short name or its full name; the default set if unknown.
+        init(named text: String) {
+            let wanted = text.trimmingCharacters(in: .whitespaces).lowercased()
+            self = Keycaps.allCases.first {
+                $0.rawValue == wanted || $0.name.lowercased() == wanted
+                    || $0.name.lowercased().replacingOccurrences(of: " ", with: "-") == wanted
+            } ?? .bone
+        }
+
+        init(from decoder: Decoder) throws {
+            self.init(named: try decoder.singleValueContainer().decode(String.self))
+        }
+    }
+
     /// Hold a key to see its alternates, then slide to one.
     var holdAlternates = true
     var holdDelay = 0.35
@@ -43,6 +72,8 @@ struct Options: Equatable, Codable {
     /// Show the pressed character above the finger.
     var preview = true
     var click = true
+    /// The same in light and dark appearance: a keyboard is an object, not a page.
+    var keycaps = Keycaps.bone
 
     static let holdDelayRange = 0.2...0.8
     static let repeatDelayRange = 0.2...1.0
@@ -85,5 +116,6 @@ struct Options: Equatable, Codable {
         legend = number(.legend, defaults.legend, Options.legendRange)
         preview = flag(.preview, defaults.preview)
         click = flag(.click, defaults.click)
+        keycaps = (try? values.decodeIfPresent(Keycaps.self, forKey: .keycaps)) ?? defaults.keycaps
     }
 }

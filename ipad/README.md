@@ -29,16 +29,19 @@ The keyboard
   either side.
 - Adjustable height, gap between keys and legend size.
 - The pressed key shown above the finger, and the system's key click.
-- Light and dark, following the system.
+- Keys drawn as sculpted keycaps on a dark plate, in one of five keycap sets
+  shared with the desktop app: Bone and slate (the default), Graphite,
+  Porcelain and aluminium, Olive and clay, and Indigo and paper. The keyboard
+  looks the same in light and dark; the app's own screens follow the system.
 
-Every one of these can be switched off in the app.
+Each behaviour can be switched off in the app, and the keycap set is chosen there.
 
 The app
 
 - Shows each board as a drawing of itself and chooses which are in the keyboard.
 - Edits a copy of any board: what each key types on each layer, what it offers
   when held, its swipe, its width and its role. A key can be disabled; it keeps
-  its place and is drawn as an empty socket.
+  its place and is drawn as a pulled cap: the switch and its stem, no cap.
 - Duplicates, renames and deletes boards of your own.
 - Saves a board as a file, shares it, and imports one. The format is plain
   JSON and is described in [BOARDS.md](BOARDS.md).
@@ -148,7 +151,7 @@ on the Mac. It needs only the Swift compiler that comes with Xcode.
 | `App/`           | The app, in SwiftUI |
 | `Keyboard/`      | The keyboard extension's view controller |
 | `Shared/Core/`   | Board format, layout, typing rules and storage; no UIKit |
-| `Shared/UI/`     | The colours and the view that draws and handles the keys, used by the keyboard and by the app's previews |
+| `Shared/UI/`     | The colours and keycap sets, the keycap drawing, and the view that draws and handles the keys, used by the keyboard and by the app's previews |
 | `Boards/`        | The built-in boards |
 | `Config/`        | Info.plist additions and entitlements for both targets |
 | `Tests/`         | Command-line checks |

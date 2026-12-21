@@ -21,6 +21,17 @@ struct OptionsView: View {
             }
 
             Section {
+                ForEach(Options.Keycaps.allCases, id: \.self) { set in
+                    keycapRow(set)
+                }
+            } header: {
+                FormHeader("Keycaps")
+            } footer: {
+                FormNote("The same sets as Wikkey on the desktop. The keyboard, the previews and the board pictures all use the set chosen here, in light and dark appearance alike.")
+            }
+            .listRowBackground(Color.card)
+
+            Section {
                 toggle("Number row", \.numberRow)
                 toggle("Arrow row", \.arrowRow)
             } header: {
@@ -132,6 +143,31 @@ struct OptionsView: View {
                                                          multipleBoards: library.active.count > 1, editing: false),
                         spaceLabel: library.active.count > 1 ? previewBoard.name : nil)
             .accessibilityHidden(true)
+    }
+
+    private func keycapRow(_ set: Options.Keycaps) -> some View {
+        let chosen = library.options.keycaps == set
+        return Button {
+            library.options.keycaps = set
+        } label: {
+            HStack(spacing: 14) {
+                KeycapSwatch(keycaps: set)
+                    .frame(width: 64, height: 32)
+                Text(set.name)
+                    .foregroundStyle(Color.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if chosen {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.prussian)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(set.name)
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
 
     private func toggle(_ title: String, _ keyPath: WritableKeyPath<Options, Bool>) -> some View {

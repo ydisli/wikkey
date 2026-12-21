@@ -184,8 +184,6 @@ struct BoardCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Button(action: open) {
                 BoardMiniature(board: entry.board)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
                     .allowsHitTesting(false)
                     .contentShape(Rectangle())
             }

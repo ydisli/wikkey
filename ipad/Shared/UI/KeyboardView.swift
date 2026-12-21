@@ -53,12 +53,14 @@ final class KeyboardView: UIView {
     init(engine: TypingEngine) {
         self.engine = engine
         super.init(frame: .zero)
-        backgroundColor = Palette.paper
+        backgroundColor = Palette.caps(engine.options.keycaps).plate
+        isOpaque = true
         isMultipleTouchEnabled = true
         contentMode = .redraw
         popups.isUserInteractionEnabled = false
         popups.backgroundColor = .clear
         popups.isOpaque = false
+        popups.caps = Palette.caps(engine.options.keycaps)
         addSubview(globeControl)
         addSubview(popups)
         globeControl.addTarget(self, action: #selector(globeDown), for: .touchDown)
@@ -79,6 +81,7 @@ final class KeyboardView: UIView {
 
     /// Call after the board, the options or the environment changed.
     func reload() {
+        applyKeycaps()
         cancelTouches()
         rebuild()
         setNeedsDisplay()
@@ -86,6 +89,7 @@ final class KeyboardView: UIView {
 
     /// Call after the engine's layer or shift state changed.
     func refresh() {
+        applyKeycaps()
         setNeedsDisplay()
         updateAccessibility()
     }
@@ -117,59 +121,63 @@ final class KeyboardView: UIView {
 
     private var legendScale: CGFloat { CGFloat(engine.options.legend) }
 
+    /// The keycap set in use; the view's background is its plate.
+    private var caps: CapSet { Palette.caps(engine.options.keycaps) }
+    private var scale: CGFloat { max(traitCollection.displayScale, 1) }
+
+    private func applyKeycaps() {
+        let set = caps
+        if backgroundColor != set.plate { backgroundColor = set.plate }
+        popups.caps = set
+    }
+
     override func draw(_ rect: CGRect) {
-        for (index, placed) in layout.keys.enumerated() where placed.slot.insetBy(dx: -2, dy: -2).intersects(rect) {
+        let set = caps
+        set.plate.setFill()
+        UIRectFill(rect)
+        if let source = selected, let placed = layout.keys.first(where: { $0.source == source }) {
+            // The ring goes on the plate first, then the cap over it.
+            Keycap.ring(placed.cap, radius: layout.metrics.radius, ring: set.ring, under: set.plate, scale: scale)
+        }
+        for (index, placed) in layout.keys.enumerated() where placed.slot.insetBy(dx: -4, dy: -4).intersects(rect) {
             let down = pressed[index] != nil || (placed.key.role == .globe && globeIsDown)
-            draw(placed, down: down)
+            draw(placed, down: down, set: set)
         }
         if let handle = layout.handle {
             let name = layout.handleOnLeft ? "chevron.left" : "chevron.right"
-            drawSymbol(name, size: 17, color: Palette.inkSoft, centredIn: handle)
+            drawSymbol(name, size: 17, color: set.ring.mix(set.plate, 0.45), centredIn: handle)
         }
     }
 
-    private func draw(_ placed: PlacedKey, down: Bool) {
+    private func draw(_ placed: PlacedKey, down: Bool, set: CapSet) {
         let key = placed.key
         let radius = layout.metrics.radius
-        let scale = max(traitCollection.displayScale, 1)
-        var cap = placed.cap
-        cap.origin.x = (cap.origin.x * scale).rounded() / scale
-        cap.origin.y = (cap.origin.y * scale).rounded() / scale
-        cap.size.width = (cap.size.width * scale).rounded() / scale
-        cap.size.height = (cap.size.height * scale).rounded() / scale
+        let cap = Keycap.snap(placed.cap, scale)
 
         if engine.board.isEmpty(key, layer: engine.shownLayer) {
-            drawSocket(cap, radius: radius)
-            if selected == placed.source { drawSelection(cap, radius: radius) }
+            Keycap.socket(cap, radius: radius, plate: set.plate, scale: scale)
             return
         }
 
         let alpha = key.role == .character || key.role == .space || key.role == .snippet
         let shiftIsOn = key.role == .shift && engine.base == Layer.letters && engine.shift != .off
-        let light = alpha != down || (shiftIsOn && !down)
-        if down {
-            // A pressed cap sinks onto its edge.
-            cap.origin.y += 1
-        } else {
-            (light ? Palette.alphaEdge : Palette.modifierEdge).setFill()
-            UIBezierPath(roundedRect: cap.offsetBy(dx: 0, dy: 1), cornerRadius: radius).fill()
-        }
-        (light ? Palette.alphaCap : Palette.modifierCap).setFill()
-        UIBezierPath(roundedRect: cap, cornerRadius: radius).fill()
+        // Shift that is on wears a letter cap, so the state shows from across the room.
+        let ink = alpha || shiftIsOn ? set.alpha : set.modifier
+        let face = Keycap.body(cap, radius: radius, ink: ink, plate: set.plate, pressed: down, scale: scale)
 
         let large = layout.metrics.large
         // Short caps (miniatures, the editor beside the inspector) shrink
         // every legend by the same amount.
         let fit = min(1, cap.height / 38)
-        var legendArea = cap
+        var legendArea = face
         if key.role == .character, engine.options.swipeHints, let hint = engine.swipe(key), hint.count <= 2 {
             let font = UIFont.systemFont(ofSize: (large ? 12.5 : 10) * max(fit, 0.8) * legendScale)
-            let text = NSAttributedString(string: hint, attributes: [.font: font, .foregroundColor: Palette.inkSoft])
+            let text = NSAttributedString(string: hint, attributes: [.font: font, .foregroundColor: ink.text2])
             let size = text.size()
             // The hint sits in the corner and the letter a little lower, so the hint
             // stays clear of the accents on letters such as ö and ğ.
-            text.draw(at: CGPoint(x: cap.maxX - size.width - (large ? 5 : 3), y: cap.minY + (large ? 2 : 1)))
-            legendArea = cap.offsetBy(dx: 0, dy: large ? 6 : 4)
+            text.draw(at: pixel(CGPoint(x: face.maxX - size.width - (large ? 4 : 2.5), y: face.minY + (large ? 1 : 0))))
+            legendArea = face.offsetBy(dx: 0, dy: large ? 5 : 3.5)
         }
 
         switch engine.legend(key) {
@@ -178,12 +186,12 @@ final class KeyboardView: UIView {
         case .text(let text):
             let single = key.role == .character && text.count == 1
             var size: CGFloat
-            var color = Palette.ink
+            var color = ink.text
             if single {
                 size = (large ? 27 : 23) * fit
             } else if key.role == .space {
                 size = (large ? 15 : 13) * fit
-                color = Palette.inkSoft
+                color = ink.text2
                 // A split space bar carries its label once, on the wider half,
                 // and a bar too short for the label stays bare.
                 let other = layout.keys.contains {
@@ -198,45 +206,18 @@ final class KeyboardView: UIView {
             drawText(text, size: size * legendScale, color: color, in: legendArea)
         case .symbol(let symbol):
             let name = KeyboardView.symbolName(symbol, down: down)
-            drawSymbol(name, size: (large ? 21 : 18) * fit * legendScale, color: Palette.ink, centredIn: cap)
+            drawSymbol(name, size: (large ? 21 : 18) * fit * legendScale, color: ink.text, centredIn: face)
             if symbol == .capsLock {
-                Palette.prussian.setFill()
-                let dot = CGRect(x: cap.maxX - 9, y: cap.minY + 5, width: 4, height: 4)
+                Keycap.lockMark(on: ink).setFill()
+                let d: CGFloat = large ? 5 : 4
+                let dot = Keycap.snap(CGRect(x: face.maxX - d - (large ? 5 : 3.5), y: face.minY + (large ? 5 : 3.5), width: d, height: d), scale)
                 UIBezierPath(ovalIn: dot).fill()
             }
         }
-        if selected == placed.source { drawSelection(cap, radius: radius) }
     }
 
-    /// A disabled key: the empty socket a keycap would sit in. A sunk floor
-    /// with a darker rim, deepest along the top, and the round hole for the
-    /// switch stem; no cap and no legend.
-    private func drawSocket(_ cap: CGRect, radius: CGFloat) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        let path = UIBezierPath(roundedRect: cap, cornerRadius: radius)
-        context.saveGState()
-        path.addClip()
-        Palette.socketLine.setFill()
-        context.fill(cap)
-        let depth = max(2, min(cap.height * 0.07, 4))
-        Palette.socket.setFill()
-        UIBezierPath(roundedRect: CGRect(x: cap.minX + 1, y: cap.minY + depth, width: cap.width - 2, height: cap.height - depth - 1),
-                     cornerRadius: max(radius - 1, 1)).fill()
-        context.restoreGState()
-        let hole = min(cap.width, cap.height) * 0.2
-        if hole >= 3 {
-            Palette.socketLine.setStroke()
-            let ring = UIBezierPath(ovalIn: CGRect(x: cap.midX - hole / 2, y: cap.midY - hole / 2 + depth / 2, width: hole, height: hole))
-            ring.lineWidth = 1
-            ring.stroke()
-        }
-    }
-
-    private func drawSelection(_ cap: CGRect, radius: CGFloat) {
-        Palette.prussian.setStroke()
-        let ring = UIBezierPath(roundedRect: cap.insetBy(dx: -1.5, dy: -1.5), cornerRadius: radius + 1.5)
-        ring.lineWidth = 2
-        ring.stroke()
+    private func pixel(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x * scale).rounded() / scale, y: (point.y * scale).rounded() / scale)
     }
 
     private func fits(_ text: String, size: CGFloat, in area: CGRect) -> Bool {
@@ -254,14 +235,14 @@ final class KeyboardView: UIView {
             attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
             measured = attributed.size()
         }
-        attributed.draw(at: CGPoint(x: area.midX - measured.width / 2, y: area.midY - measured.height / 2))
+        attributed.draw(at: pixel(CGPoint(x: area.midX - measured.width / 2, y: area.midY - measured.height / 2)))
     }
 
     private func drawSymbol(_ name: String, size: CGFloat, color: UIColor, centredIn area: CGRect) {
         let configuration = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
         guard let image = UIImage(systemName: name, withConfiguration: configuration)?
             .withTintColor(color.resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal) else { return }
-        image.draw(at: CGPoint(x: area.midX - image.size.width / 2, y: area.midY - image.size.height / 2))
+        image.draw(at: pixel(CGPoint(x: area.midX - image.size.width / 2, y: area.midY - image.size.height / 2)))
     }
 
     static func symbolName(_ symbol: KeySymbol, down: Bool = false) -> String {
@@ -394,6 +375,7 @@ final class KeyboardView: UIView {
             let (frames, container) = self.choiceFrames(count: track.choices.count, above: placed.cap)
             track.choiceFrames = frames
             self.popups.previews[id] = nil
+            self.popups.radius = self.layout.metrics.radius
             self.popups.choices = PopupView.Choices(items: track.choices, selected: 0, frames: frames, container: container)
         }
     }
@@ -566,7 +548,7 @@ final class KeyboardView: UIView {
         } else if let count = pressed[index] {
             pressed[index] = count > 1 ? count - 1 : nil
         }
-        setNeedsDisplay(layout.keys[index].slot.insetBy(dx: -2, dy: -2))
+        setNeedsDisplay(layout.keys[index].slot.insetBy(dx: -4, dy: -4))
     }
 
     private func showPreview(for track: Track, id: ObjectIdentifier, text: String? = nil) {
@@ -579,6 +561,7 @@ final class KeyboardView: UIView {
             popups.previews[id] = nil
             return
         }
+        popups.radius = layout.metrics.radius
         popups.previews[id] = PopupView.Preview(text: shown, cap: placed.cap)
     }
 
@@ -671,6 +654,12 @@ final class PopupView: UIView {
         var container: CGRect
     }
 
+    /// The set the balloons are made of: caps of the same material as the keys.
+    var caps = Palette.caps(.bone) {
+        didSet { setNeedsDisplay() }
+    }
+    var radius: CGFloat = 5
+
     var previews: [ObjectIdentifier: Preview] = [:] {
         didSet { setNeedsDisplay() }
     }
@@ -678,56 +667,63 @@ final class PopupView: UIView {
         didSet { setNeedsDisplay() }
     }
 
+    private var scale: CGFloat { max(traitCollection.displayScale, 1) }
+
     override func draw(_ rect: CGRect) {
         for preview in previews.values { draw(preview) }
         if let choices { draw(choices) }
     }
 
-    private func sheet(_ frame: CGRect, radius: CGFloat) {
-        let path = UIBezierPath(roundedRect: frame, cornerRadius: radius)
-        Palette.alphaCap.setFill()
-        path.fill()
-        Palette.alphaEdge.setStroke()
-        let line = UIBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius)
-        line.lineWidth = 1
-        line.stroke()
+    /// A rim of the plate's shadow, so a raised cap reads apart from the caps under it.
+    private func rim(_ frame: CGRect, radius: CGFloat) {
+        caps.plate.mix(.black, 0.45).setFill()
+        let width = Keycap.snap(1, scale)
+        UIBezierPath(roundedRect: Keycap.snap(frame, scale).insetBy(dx: -width, dy: -width), cornerRadius: radius + width).fill()
     }
 
+    /// The pressed character on a larger cap lifted above the finger.
     private func draw(_ preview: Preview) {
         let cap = preview.cap
         let width = max(cap.width + 14, 46)
-        let height = max(cap.height + 6, 46)
-        var frame = CGRect(x: cap.midX - width / 2, y: cap.minY - height - 3, width: width, height: height)
-        frame.origin.x = min(max(frame.origin.x, 1), bounds.width - width - 1)
-        frame.origin.y = max(frame.origin.y, 1)
-        sheet(frame, radius: 7)
-        drawText(preview.text, size: 30, in: frame)
+        let height = max(cap.height + 10, 50)
+        var frame = CGRect(x: cap.midX - width / 2, y: cap.minY - height - 4, width: width, height: height)
+        frame.origin.x = min(max(frame.origin.x, 2), bounds.width - width - 2)
+        frame.origin.y = max(frame.origin.y, 2)
+        let r = radius + 2
+        rim(frame, radius: r)
+        let face = Keycap.body(frame, radius: r, ink: caps.alpha, plate: caps.plate, scale: scale)
+        drawText(preview.text, size: 30, color: caps.alpha.text, in: face)
     }
 
+    /// The held key's choices: a tray of the case's colour with a cap for each,
+    /// the one under the finger ringed.
     private func draw(_ choices: Choices) {
-        sheet(choices.container, radius: 8)
+        let r = radius + 3
+        rim(choices.container, radius: r)
+        caps.case.setFill()
+        UIBezierPath(roundedRect: Keycap.snap(choices.container, scale), cornerRadius: r).fill()
         for (index, frame) in choices.frames.enumerated() where index < choices.items.count {
+            let cell = frame.insetBy(dx: 3, dy: 3)
             if index == choices.selected {
-                Palette.modifierCap.setFill()
-                UIBezierPath(roundedRect: frame.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 5).fill()
-                Palette.prussian.setFill()
-                let mark = CGRect(x: frame.midX - 7, y: frame.maxY - 7, width: 14, height: 2)
-                UIBezierPath(roundedRect: mark, cornerRadius: 1).fill()
+                Keycap.ring(cell, radius: radius, ring: caps.ring, under: caps.case, scale: scale)
             }
-            drawText(choices.items[index], size: 23, in: frame)
+            let face = Keycap.body(cell, radius: radius, ink: caps.alpha, plate: caps.case, scale: scale)
+            drawText(choices.items[index], size: 23, color: caps.alpha.text, in: face)
         }
     }
 
-    private func drawText(_ text: String, size: CGFloat, in area: CGRect) {
+    private func drawText(_ text: String, size: CGFloat, color: UIColor, in area: CGRect) {
         var font = UIFont.systemFont(ofSize: size, weight: .regular)
-        var attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Palette.ink])
+        var attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
         var measured = attributed.size()
         let room = area.width - 6
         if measured.width > room, room > 0 {
             font = UIFont.systemFont(ofSize: max(size * room / measured.width, 8), weight: .regular)
-            attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Palette.ink])
+            attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
             measured = attributed.size()
         }
-        attributed.draw(at: CGPoint(x: area.midX - measured.width / 2, y: area.midY - measured.height / 2))
+        let x = ((area.midX - measured.width / 2) * scale).rounded() / scale
+        let y = ((area.midY - measured.height / 2) * scale).rounded() / scale
+        attributed.draw(at: CGPoint(x: x, y: y))
     }
 }
