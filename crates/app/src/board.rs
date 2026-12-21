@@ -91,8 +91,8 @@ pub const SETS: [CapSet; 5] = [
     CapSet {
         id: "bone",
         name: "Bone and slate",
-        alpha: ink(0xE9E4D8, 0xC4BDAD, 0x2A2925, 0x7A7468),
-        modifier: ink(0x8E9088, 0x6E7069, 0x1E1F1C, 0x45463F),
+        alpha: ink(0xE9E4D8, 0xC4BDAD, 0x1F1E1B, 0x5F5A4F),
+        modifier: ink(0xB9B6AB, 0x918E83, 0x1A1917, 0x47453F),
         case: rgb(0x2E2F31),
         plate: rgb(0x1C1D1F),
         ring: rgb(0xF4F0E6),
@@ -100,8 +100,8 @@ pub const SETS: [CapSet; 5] = [
     CapSet {
         id: "graphite",
         name: "Graphite",
-        alpha: ink(0x3C3D40, 0x28292B, 0xE6E2D8, 0x9C9991),
-        modifier: ink(0x2B2C2E, 0x1C1D1E, 0xE6E2D8, 0x8F8C85),
+        alpha: ink(0x3C3D40, 0x28292B, 0xF1EEE6, 0xB7B4AC),
+        modifier: ink(0x2B2C2E, 0x1C1D1E, 0xF1EEE6, 0xABA8A0),
         case: rgb(0x161718),
         plate: rgb(0x0C0C0D),
         ring: rgb(0xE6E2D8),
@@ -109,8 +109,8 @@ pub const SETS: [CapSet; 5] = [
     CapSet {
         id: "porcelain",
         name: "Porcelain and aluminium",
-        alpha: ink(0xF3F2EE, 0xCFCDC6, 0x55565A, 0x8E8F92),
-        modifier: ink(0xD6D6D2, 0xAEAEA9, 0x55565A, 0x7C7D80),
+        alpha: ink(0xF3F2EE, 0xCFCDC6, 0x26272A, 0x64656A),
+        modifier: ink(0xD6D6D2, 0xAEAEA9, 0x232427, 0x55565A),
         case: rgb(0xC6C8CA),
         plate: rgb(0x6C6F73),
         ring: rgb(0x26272A),
@@ -118,8 +118,8 @@ pub const SETS: [CapSet; 5] = [
     CapSet {
         id: "olive",
         name: "Olive and clay",
-        alpha: ink(0xD9D0BA, 0xB3A88E, 0x2E2B24, 0x7A715F),
-        modifier: ink(0x5F6751, 0x464D3B, 0xECE8DC, 0xB7BAA8),
+        alpha: ink(0xD9D0BA, 0xB3A88E, 0x211F1A, 0x5A5344),
+        modifier: ink(0x485040, 0x333A2D, 0xF3F0E6, 0xCDCFC0),
         case: rgb(0x33362F),
         plate: rgb(0x1E201B),
         ring: rgb(0xF2EEE2),
@@ -127,8 +127,8 @@ pub const SETS: [CapSet; 5] = [
     CapSet {
         id: "indigo",
         name: "Indigo and paper",
-        alpha: ink(0xEDEAE3, 0xC9C4B8, 0x23262D, 0x737680),
-        modifier: ink(0x2C4064, 0x1D2B46, 0xE9E7E1, 0xA7B0C2),
+        alpha: ink(0xEDEAE3, 0xC9C4B8, 0x1B1E25, 0x575A65),
+        modifier: ink(0x2C4064, 0x1D2B46, 0xF3F1EB, 0xB9C1D1),
         case: rgb(0x20242C),
         plate: rgb(0x111318),
         ring: rgb(0xF2EFE8),
@@ -295,7 +295,7 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
         ui.pop_clip();
     }
     let single = look.main.chars().count() <= 1;
-    let mut size = if single { unit * 0.25 } else { unit * 0.15 };
+    let mut size = if single { unit * 0.27 } else { unit * 0.19 };
     size = size.clamp(5.0, 24.0);
     // Shrink long legends until they fit the cap.
     let mut w = ui.legend_width(&look.main, size);

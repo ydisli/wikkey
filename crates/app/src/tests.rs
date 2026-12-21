@@ -85,3 +85,28 @@ fn the_try_view_shows_what_a_profile_does() {
     assert!(!app.tester.log.is_empty(), "a key press in the Try view is listed");
     assert!(app.tester.outputs().is_empty(), "nothing is left held");
 }
+
+/// Legends must be easy to read on their caps: the main legend at 7:1 or better, the
+/// small second legend at 4.5:1 or better, in every keycap set.
+#[test]
+fn legends_stand_out_on_their_caps() {
+    fn light(c: wikkey_ui::canvas::Color) -> f32 {
+        let ch = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+    }
+    fn ratio(a: wikkey_ui::canvas::Color, b: wikkey_ui::canvas::Color) -> f32 {
+        let (x, y) = (light(a), light(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+    for set in crate::board::SETS.iter() {
+        for (which, ink) in [("letter", set.alpha), ("modifier", set.modifier)] {
+            let main = ratio(ink.top, ink.text);
+            let second = ratio(ink.top, ink.text2);
+            assert!(main >= 7.0, "{}: {which} legend is only {main:.1}:1", set.name);
+            assert!(second >= 4.5, "{}: {which} second legend is only {second:.1}:1", set.name);
+        }
+    }
+}
