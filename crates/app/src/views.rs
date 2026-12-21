@@ -1034,8 +1034,52 @@ impl Wikkey {
         if profile != *self.profile() {
             *self.profile_mut() = profile;
         }
-        col.y += 14.0;
-        col.note(ui, "More ready-made sets are under New profile, at the top. Shortcuts, Combinations and Options hold the rest: shortcuts that send other shortcuts, keys pressed together, and how Wikkey behaves.");
+        // The ready-made profiles, in view: each one is a whole set of changes, used with
+        // one click (added the first time, chosen after that).
+        col.y += 18.0;
+        ui.label(rect(col.x, col.y, col.w, 24.0), "Ready-made profiles", TITLE, Weight::Medium, t.text, Align::Left);
+        col.y += 30.0;
+        let mut use_preset = None;
+        for (title, items) in Self::ready_made_groups().iter() {
+            if items.is_empty() {
+                continue;
+            }
+            // Under the heading "Ready-made profiles", "Ready-made, for this Mac" says it twice.
+            let short = title.strip_prefix("Ready-made, for").map(|r| format!("For{r}")).unwrap_or_else(|| title.to_string());
+            ui.label(rect(col.x, col.y, col.w, 18.0), &short, SMALL, Weight::Regular, t.text2, Align::Left);
+            col.y += 24.0;
+            for i in items {
+                let info = &presets()[*i];
+                let row = rect(col.x - 10.0, col.y, col.w + 20.0, 50.0);
+                let res = ui.interact(id.with(500 + *i as u64), row);
+                let in_use = self.profile().name == info.name;
+                ui.fill(row, 10.0, if in_use { t.select } else if res.hovered { t.hover } else { t.window });
+                if in_use {
+                    ui.border(row, 10.0, 1.5, t.brass);
+                }
+                draw_miniature(ui, rect(row.x + 10.0, row.y + 12.0, 52.0, 26.0), &info.form, &marks_of(&info.changes, &t));
+                let tx = row.x + 74.0;
+                let tw = row.right() - tx - 10.0;
+                ui.label(rect(tx, row.y + 6.0, tw, 20.0), &info.name, BODY, Weight::Regular, t.text, Align::Left);
+                ui.label(rect(tx, row.y + 26.0, tw, 18.0), &info.description, SMALL, Weight::Regular, t.text2, Align::Left);
+                ui.tooltip(id.with(900 + *i as u64), row, &info.description);
+                if res.clicked {
+                    use_preset = Some(*i);
+                }
+                col.y += 54.0;
+            }
+            col.y += 8.0;
+        }
+        if let Some(i) = use_preset {
+            let name = presets()[i].name.clone();
+            match self.store.entries.iter().position(|e| e.profile.name == name) {
+                Some(found) => self.select(found),
+                None => self.add_preset(i),
+            }
+            self.key = None;
+            self.layer = 0;
+        }
+        col.note(ui, "Shortcuts, Combinations and Options hold the rest: shortcuts that send other shortcuts, keys pressed together, and how Wikkey behaves.");
     }
 
     /// The chosen key: a portrait, what it does in words, the choices and the way back.
