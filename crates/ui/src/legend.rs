@@ -206,6 +206,12 @@ pub enum Icon {
     Pencil,
     Brightness,
     Dim,
+    /// A window with a band along its top: the profile strip.
+    Strip,
+    /// Lines of text: the notes.
+    Notes,
+    /// One keycap seen from above: the Keys area.
+    Key,
 }
 
 impl Icon {
@@ -241,6 +247,9 @@ impl Icon {
             Icon::Pencil => "1,1 1.6,3.6 7.4,9.4 9,7.8 3.2,2 1,1 | 6.2,8.2 7.8,6.6",
             Icon::Brightness => return sun(1.9, 3.1, 4.3),
             Icon::Dim => return sun(1.5, 2.8, 3.5),
+            Icon::Strip => return format!("{FRAME} | 0.5,6 9.5,6"),
+            Icon::Notes => "1.2,7.6 8.8,7.6 | 1.2,5 8.8,5 | 1.2,2.4 5.6,2.4",
+            Icon::Key => "0.8,0.8 9.2,0.8 9.2,9.2 0.8,9.2 0.8,0.8 | 2.6,2.8 7.4,2.8 7.4,7.6 2.6,7.6 2.6,2.8",
         };
         s.to_string()
     }

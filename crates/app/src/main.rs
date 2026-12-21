@@ -32,7 +32,7 @@ const HELP: &str = "Wikkey changes what the keys of a keyboard do.
 For checking the interface without a screen:
   wikkey --render OUT.png [--view keys|shortcuts|combinations|options|try|keyboard]
          [--size WxH] [--scale N] [--dark] [--key NAME] [--row N] [--layer N]
-         [--preset N] [--caps bone|graphite|porcelain|olive|indigo]
+         [--preset N] [--caps night|bone|graphite|porcelain|olive|indigo]
          [--click X,Y]... [--home FOLDER]
   Nothing is written except the picture.";
 
@@ -80,7 +80,7 @@ fn render(args: &[String], out: &str) -> i32 {
     }
     let (w, h) = value("--size")
         .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
-        .unwrap_or(if window == MAIN { (1280.0, 820.0) } else { (760.0, 270.0) });
+        .unwrap_or(if window == MAIN { (1320.0, 840.0) } else { (760.0, 270.0) });
     let scale = value("--scale").and_then(|v| v.parse().ok()).unwrap_or(2.0);
     let dark = args.iter().any(|a| a == "--dark");
     let mut screen = Screen::new(wikkey_ui::platform::text_system(), w, h, scale, dark);

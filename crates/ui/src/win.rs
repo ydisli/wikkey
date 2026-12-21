@@ -1133,8 +1133,9 @@ unsafe fn registry_number(subkey: &str, value: &str) -> Option<u32> {
 const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 
 /// Whether apps are to be dark. Systems without the setting are light.
+/// The app has one dark look whatever the system is set to, so its frames are dark too.
 unsafe fn is_dark() -> bool {
-    registry_number(PERSONALIZE, "AppsUseLightTheme") == Some(0)
+    true
 }
 
 /// Whether the taskbar is light. Systems without the setting have a dark one.

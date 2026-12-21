@@ -71,49 +71,32 @@ pub struct Theme {
     pub red: Color,
     pub ochre: Color,
     pub madder: Color,
+    /// The accent, a metal: outlines of what is chosen, small dots and the app's mark.
+    pub brass: Color,
 }
 
 impl Theme {
-    pub fn light() -> Theme {
-        Theme {
-            dark: false,
-            window: rgb(0xEDEAE3),
-            panel: rgb(0xE4E1D9),
-            surface: rgb(0xF8F6F1),
-            line: rgb(0xCDC9BF),
-            text: rgb(0x1F1E1C),
-            text2: rgb(0x625F58),
-            text3: rgb(0x8F8B83),
-            select: rgb(0xD3CFC5),
-            hover: rgb(0xDDD9D0),
-            ink: rgb(0x2A2927),
-            ink_text: rgb(0xF4F1EA),
-            blue: rgb(0x2B4C7E),
-            green: rgb(0x3C8A78),
-            red: rgb(0xC0432B),
-            ochre: rgb(0xB3842B),
-            madder: rgb(0x8E3B4C),
-        }
-    }
+    /// The app's one look: near-black window, dark panels, warm light text.
     pub fn dark() -> Theme {
         Theme {
             dark: true,
-            window: rgb(0x1F1E1C),
-            panel: rgb(0x262523),
-            surface: rgb(0x2F2E2B),
-            line: rgb(0x403E3A),
-            text: rgb(0xECE9E2),
-            text2: rgb(0xA8A49C),
-            text3: rgb(0x7B7870),
-            select: rgb(0x403E3A),
-            hover: rgb(0x343330),
-            ink: rgb(0xE6E3DB),
-            ink_text: rgb(0x1F1E1C),
+            window: rgb(0x121315),
+            panel: rgb(0x1A1B1E),
+            surface: rgb(0x242529),
+            line: rgb(0x2E2F34),
+            text: rgb(0xF2F0EA),
+            text2: rgb(0xA9A7A1),
+            text3: rgb(0x8C8A84),
+            select: rgb(0x393A40),
+            hover: rgb(0x2D2E33),
+            ink: rgb(0xECE9E2),
+            ink_text: rgb(0x16171A),
             blue: rgb(0x7EA2D0),
             green: rgb(0x5FB3A0),
             red: rgb(0xE0694F),
             ochre: rgb(0xD2A650),
             madder: rgb(0xC06A7C),
+            brass: rgb(0xD8A441),
         }
     }
 }
@@ -236,6 +219,9 @@ pub struct Ui {
     /// The app wants raw key presses (the tester, recording a shortcut): the shell stops
     /// turning keys into text and menu shortcuts while this is set.
     pub capture_keys: bool,
+    /// How much heavier than regular keycap lettering is drawn: light ink on dark caps
+    /// needs a firmer stroke to read as bright.
+    pub legend_weight: f32,
     pub clipboard_out: Option<String>,
     text: Rc<dyn TextSystem>,
     layers: Vec<Vec<Cmd>>,
@@ -257,14 +243,14 @@ pub struct Ui {
     hover_tip: (Id, f64),
 }
 
-pub const BODY: f32 = 13.0;
-pub const SMALL: f32 = 11.0;
-pub const TITLE: f32 = 15.0;
+pub const BODY: f32 = 14.0;
+pub const SMALL: f32 = 12.0;
+pub const TITLE: f32 = 17.0;
 
 impl Ui {
     pub fn new(text: Rc<dyn TextSystem>) -> Ui {
         Ui {
-            theme: Theme::light(),
+            theme: Theme::dark(),
             scale: 1.0,
             width: 0.0,
             height: 0.0,
@@ -272,6 +258,7 @@ impl Ui {
             time: 0.0,
             dt: 0.0,
             capture_keys: false,
+            legend_weight: 1.0,
             clipboard_out: None,
             text,
             layers: vec![Vec::new(), Vec::new(), Vec::new()],
@@ -294,10 +281,9 @@ impl Ui {
         }
     }
 
-    pub fn begin_frame(&mut self, width: f32, height: f32, scale: f32, dark: bool, time: f64) {
-        if dark != self.theme.dark {
-            self.theme = if dark { Theme::dark() } else { Theme::light() };
-        }
+    /// Starts a frame. The app has one dark look, so the system's appearance (`_dark`)
+    /// does not change the theme.
+    pub fn begin_frame(&mut self, width: f32, height: f32, scale: f32, _dark: bool, time: f64) {
         self.dt = ((time - self.time) as f32).clamp(0.0, 0.1);
         self.time = time;
         self.width = width;
@@ -503,7 +489,7 @@ impl Ui {
                 Align::Right => r.right() - w,
             };
             // Small lettering gets a slightly heavier stroke so it does not turn grey.
-            let weight = legend::REGULAR * (1.0 + ((13.0 - size) / 13.0).clamp(0.0, 0.4));
+            let weight = legend::REGULAR * self.legend_weight * (1.0 + ((13.0 - size) / 13.0).clamp(0.0, 0.4));
             self.push(Cmd::Legend(text.to_string(), x, r.y + r.h / 2.0 + size / 2.0, size, weight, color));
         } else {
             self.label(r, text, size * 1.38, Weight::Regular, color, align);
@@ -672,7 +658,8 @@ impl Ui {
         }
         let t = self.theme.clone();
         let k = self.animate(id, if *value { 1.0 } else { 0.0 }, 9.0);
-        self.fill(track, 9.0, t.line.mix(t.green, k));
+        // Off, the track is still plain to see against any panel.
+        self.fill(track, 9.0, t.select.mix(t.text3, 0.3).mix(t.green, k));
         let knob = rect(track.x + 2.0 + 14.0 * k, track.y + 2.0, 14.0, 14.0);
         self.fill(knob, 7.0, if t.dark { rgb(0xF2EFE8) } else { rgb(0xFFFFFF) });
         res.clicked
@@ -698,12 +685,13 @@ impl Ui {
     /// A row of mutually exclusive choices. Returns true when the choice changed.
     pub fn segmented(&mut self, id: Id, r: Rect, labels: &[&str], value: &mut usize) -> bool {
         let t = self.theme.clone();
-        self.fill(r, 7.0, t.panel.mix(t.line, 0.35));
+        self.fill(r, 7.0, t.window);
+        self.border(r, 7.0, self.px(), t.line);
         let w = r.w / labels.len().max(1) as f32;
         let mut changed = false;
         let target = r.x + w * (*value as f32);
         let x = self.animate(id.with(999), target, 1400.0);
-        self.fill(rect(x + 2.0, r.y + 2.0, w - 4.0, r.h - 4.0), 5.0, t.surface);
+        self.fill(rect(x + 2.0, r.y + 2.0, w - 4.0, r.h - 4.0), 5.0, t.select);
         for (i, label) in labels.iter().enumerate() {
             let cell = rect(r.x + w * i as f32, r.y, w, r.h);
             if self.interact(id.with(i as u64), cell).pressed && *value != i {
@@ -994,6 +982,10 @@ impl Ui {
     pub fn popup_is_open(&self, id: Id) -> bool {
         self.popup.is_some_and(|p| p.id == id)
     }
+    /// Where the open popup is, if one is open.
+    pub fn popup_rect(&self) -> Option<Rect> {
+        self.popup.map(|p| p.rect)
+    }
     pub fn any_popup(&self) -> bool {
         self.popup.is_some()
     }
@@ -1029,7 +1021,9 @@ impl Ui {
             let row = 26.0;
             let widest = labels.iter().map(|l| self.text.measure(l, BODY, Weight::Regular)).fold(0.0, f32::max);
             let h = (labels.len() as f32 * row + 8.0).min(self.height - 24.0);
-            self.open_popup(id, rect(r.x, r.bottom() + 4.0, (widest + 44.0).max(r.w), h));
+            // Under the button if it fits there, else above it.
+            let y = if r.bottom() + 4.0 + h > self.height - 6.0 && r.y - 4.0 - h >= 6.0 { r.y - 4.0 - h } else { r.bottom() + 4.0 };
+            self.open_popup(id, rect(r.x, y, (widest + 44.0).max(r.w), h));
         }
         let mut changed = false;
         if let Some(p) = self.begin_popup(id) {

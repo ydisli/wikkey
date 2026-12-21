@@ -493,8 +493,7 @@ unsafe fn pump(i: usize) {
         }
         if dark != w.dark {
             w.dark = dark;
-            let theme = if dark { Theme::dark() } else { Theme::light() };
-            let _: () = msg1(w.window, "setBackgroundColor:", nscolor(theme.window));
+            let _: () = msg1(w.window, "setBackgroundColor:", nscolor(Theme::dark().window));
         }
         w.pixmap.clear(w.ui.theme.window);
         w.ui.render(&mut w.pixmap);
@@ -637,8 +636,7 @@ unsafe fn open_window(id: WindowId, desc: &WindowDesc) {
     let _: () = msg1(window, "setTitle:", nsstr(&desc.title));
     let _: () = msg1(window, "setContentMinSize:", CGSize { w: desc.min_width as f64, h: desc.min_height as f64 });
     let dark = is_dark();
-    let theme = if dark { Theme::dark() } else { Theme::light() };
-    let _: () = msg1(window, "setBackgroundColor:", nscolor(theme.window));
+    let _: () = msg1(window, "setBackgroundColor:", nscolor(Theme::dark().window));
     if desc.panel {
         let _: () = msg1(window, "setFloatingPanel:", true);
         let _: () = msg1(window, "setBecomesKeyOnlyIfNeeded:", true);
@@ -1179,6 +1177,9 @@ pub fn run(app: Box<dyn App>) -> ! {
         let pool = objc_autoreleasePoolPush();
         let ns = nsapp();
         let _: bool = msg1(ns, "setActivationPolicy:", 0isize);
+        // One dark look whatever the system is set to: menus, panels and dialogs follow it.
+        let dark: Id = msg1(class("NSAppearance"), "appearanceNamed:", nsstr("NSAppearanceNameDarkAqua"));
+        let _: () = msg1(ns, "setAppearance:", dark);
         make_classes();
         let delegate: Id = msg0(class("WikkeyDelegate"), "alloc");
         let delegate: Id = msg0(delegate, "init");

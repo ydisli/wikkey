@@ -1,7 +1,9 @@
-//! The main window: toolbar, sidebar, the keyboard, the lists and the inspector.
+//! The main window: the top bar, the strip of profiles, the keyboard with the deck of
+//! panels under it, the lists and the inspector.
 
 use crate::app::{rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
-use crate::board::{case_rect, case_size, draw_form, draw_miniature, effective, lone_cap, place, Frame, Look, LookContext, Placement, CASE_PAD};
+use crate::board::{case_rect, case_size, draw_form, draw_miniature, effective, lone_cap, place, Frame, Look, LookContext, Placement, CASE_LIP, CASE_PAD};
+use wikkey_ui::Color;
 use wikkey_core::layout::{Cap, Form};
 use crate::editor::{action_editor, chord_editor, key_field, keys_text, parse_keys, small_cap, small_cap_width, Col, Ed};
 use std::sync::OnceLock;
@@ -13,10 +15,17 @@ use wikkey_ui::shell::Host;
 use wikkey_ui::ui::{Align, Id, Ui, Weight, BODY, SMALL, TITLE};
 use wikkey_ui::{pt, rect, Icon, Rect};
 
-const SIDEBAR_W: f32 = 252.0;
-const INSPECTOR_W: f32 = 292.0;
-const NOTES_H: f32 = 150.0;
+const TOP_H: f32 = 60.0;
+const STRIP_H: f32 = 72.0;
+const INSPECTOR_W: f32 = 320.0;
+const DECK_H: f32 = 190.0;
+const NOTES_H: f32 = 108.0;
 const EDGE: f32 = 16.0;
+/// The margin of the keyboard and the deck from the sides of the window.
+const SIDE: f32 = 28.0;
+/// Inside a panel of the deck.
+const PAD: f32 = 16.0;
+const PANEL_R: f32 = 12.0;
 
 struct PresetInfo {
     name: String,
@@ -99,14 +108,8 @@ fn action_summary(ui: &mut Ui, ctx: &LookContext, r: Rect, action: &Action) {
     }
 }
 
-/// What a changed key does, said short enough for one line of the summary: caps for a
-/// key or a shortcut, a few words for the rest.
-enum Brief {
-    Caps(Chord),
-    Words(String),
-}
-
-fn brief(ctx: &LookContext, key: Key, action: &Action) -> Brief {
+/// What a changed key does, in a few words.
+fn brief(ctx: &LookContext, key: Key, action: &Action) -> String {
     let words = |a: &Action| -> String {
         match a {
             Action::Key(k) => k.title(ctx.flavor),
@@ -115,36 +118,14 @@ fn brief(ctx: &LookContext, key: Key, action: &Action) -> Brief {
         }
     };
     match action {
-        Action::Key(k) => Brief::Caps(Chord { mods: Mods(0), key: *k }),
-        Action::Chord(c) => Brief::Caps(*c),
         Action::TapHold { tap, hold, .. } => {
             if **tap == Action::Key(key) {
-                Brief::Words(format!("{} when held", words(hold)))
+                format!("{} when held", words(hold))
             } else {
-                Brief::Words(format!("{} tapped, {} held", words(tap), words(hold)))
+                format!("{} when tapped, {} when held", words(tap), words(hold))
             }
         }
-        other => Brief::Words(other.describe(ctx.flavor)),
-    }
-}
-
-impl Brief {
-    fn width(&self, ui: &Ui, ctx: &LookContext) -> f32 {
-        match self {
-            Brief::Words(w) => ui.text_width(w, BODY, Weight::Regular),
-            Brief::Caps(c) => chord_width(ui, ctx, 22.0, *c),
-        }
-    }
-    fn draw(&self, ui: &mut Ui, ctx: &LookContext, r: Rect) {
-        match self {
-            Brief::Words(w) => {
-                let c = ui.theme.text;
-                ui.label(r, w, BODY, Weight::Regular, c, Align::Left);
-            }
-            Brief::Caps(c) => {
-                chord_caps(ui, ctx, r.x, r.y + (r.h - 22.0) / 2.0 - 1.0, 22.0, *c);
-            }
-        }
+        other => other.describe(ctx.flavor),
     }
 }
 
@@ -162,18 +143,6 @@ fn wrapped_lines(ui: &Ui, text: &str, size: f32, w: f32) -> usize {
         }
     }
     lines
-}
-
-/// The width of a shortcut drawn as caps.
-fn chord_width(ui: &Ui, ctx: &LookContext, h: f32, chord: Chord) -> f32 {
-    let mac = ctx.flavor == Flavor::Mac;
-    let mut w = 0.0;
-    for (mask, symbol, word) in [(0x111u16, "\u{2303}", "Ctrl"), (0x444, "\u{2325}", "Alt"), (0x222, "\u{21E7}", "Shift"), (0x888, "\u{2318}", "Win")] {
-        if chord.mods.0 & mask != 0 {
-            w += small_cap_width(ui, if mac { symbol } else { word }, h) + 3.0;
-        }
-    }
-    w + small_cap_width(ui, &ctx.key(chord.key), h)
 }
 
 /// One row of the options list: title and detail on the left; returns the place for the
@@ -226,6 +195,35 @@ fn keycap_swatches(ui: &mut Ui, id: Id, r: Rect, current: usize) -> Option<usize
     chosen
 }
 
+/// A name in at most two lines no wider than `w`: the second is cut if it is still too long.
+fn two_lines(ui: &Ui, text: &str, size: f32, w: f32) -> (String, String) {
+    if ui.text_width(text, size, Weight::Regular) <= w {
+        return (text.to_string(), String::new());
+    }
+    let mut first = String::new();
+    let mut rest = Vec::new();
+    for word in text.split(' ') {
+        let trial = if first.is_empty() { word.to_string() } else { format!("{first} {word}") };
+        if rest.is_empty() && (first.is_empty() || ui.text_width(&trial, size, Weight::Regular) <= w) {
+            first = trial;
+        } else {
+            rest.push(word);
+        }
+    }
+    (first, rest.join(" "))
+}
+
+/// A panel of the deck: a dark card with a hairline.
+fn panel(ui: &mut Ui, r: Rect) {
+    let t = ui.theme.clone();
+    ui.fill(r, PANEL_R, t.panel);
+    ui.border(r, PANEL_R, ui.px(), t.line);
+}
+
+fn marks_of(changes: &[(Key, Action)], t: &wikkey_ui::ui::Theme) -> Vec<(Key, Color)> {
+    changes.iter().filter_map(|(k, a)| crate::board::mark_for(a, t).map(|m| (*k, m))).collect()
+}
+
 fn group_title(ui: &mut Ui, x: f32, y: &mut f32, w: f32, title: &str) {
     let t = ui.theme.clone();
     *y += 8.0;
@@ -240,35 +238,28 @@ impl Wikkey {
         crate::board::use_set(&self.store.prefs.caps);
         let t = ui.theme.clone();
         let mut area = ui.full();
-        let bar = area.cut_top(46.0);
-        self.toolbar(ui, host, bar);
-        ui.hrule(0.0, bar.bottom(), area.w, t.line);
-        area.y += 1.0;
-        area.h -= 1.0;
+        let bar = area.cut_top(TOP_H);
+        self.top_bar(ui, host, bar);
         if self.live && !self.perm {
-            let b = area.cut_top(66.0);
+            let b = area.cut_top(60.0);
             self.banner(ui, host, b);
         }
         let prefs = self.store.prefs.clone();
-        let sw = ui.animate(Id::new("sidebar-width"), if prefs.sidebar { SIDEBAR_W } else { 0.0 }, 1900.0);
-        if sw > 0.5 {
-            let s = area.cut_left(sw);
+        let sh = ui.animate(Id::new("strip-height"), if prefs.sidebar { STRIP_H } else { 0.0 }, 600.0);
+        if sh > 0.5 {
+            let s = area.cut_top(sh);
             ui.push_clip(s);
-            ui.fill(s, 0.0, t.panel);
-            self.sidebar(ui, host, rect(s.right() - SIDEBAR_W, s.y, SIDEBAR_W, s.h));
+            self.profile_strip(ui, host, rect(s.x, s.bottom() - STRIP_H, s.w, STRIP_H));
             ui.pop_clip();
-            ui.vrule(s.right() - ui.px(), s.y, s.h, t.line);
         }
-        let bh = ui.animate(Id::new("notes-height"), if prefs.bottom { NOTES_H } else { 0.0 }, 1300.0);
+        let bh = ui.animate(Id::new("notes-height"), if prefs.bottom { NOTES_H } else { 0.0 }, 900.0);
         if bh > 0.5 {
             let b = area.cut_bottom(bh);
             ui.push_clip(b);
-            ui.fill(b, 0.0, t.panel);
-            self.notes(ui, rect(b.x, b.y, b.w, NOTES_H));
+            self.notes(ui, rect(b.x + SIDE, b.y, b.w - SIDE * 2.0, NOTES_H - 14.0));
             ui.pop_clip();
-            ui.hrule(b.x, b.y, b.w, t.line);
         }
-        let wants = prefs.inspector && matches!(prefs.view, V_KEYS | V_SHORTCUTS | V_COMBOS);
+        let wants = prefs.inspector && matches!(prefs.view, V_SHORTCUTS | V_COMBOS);
         let iw = ui.animate(Id::new("inspector-width"), if wants { INSPECTOR_W } else { 0.0 }, 2200.0);
         if iw > 0.5 {
             let i = area.cut_right(iw);
@@ -277,6 +268,7 @@ impl Wikkey {
             self.inspector(ui, rect(i.x, i.y, INSPECTOR_W, i.h));
             ui.pop_clip();
             ui.vrule(i.x, i.y, i.h, t.line);
+            ui.hrule(i.x, i.y, i.w, t.line);
         }
         match prefs.view {
             V_KEYS => self.keys_view(ui, area),
@@ -296,70 +288,121 @@ impl Wikkey {
         }
     }
 
-    fn toolbar(&mut self, ui: &mut Ui, host: &mut Host, bar: Rect) {
+    /// The app's mark and name, the panel switches, the state of Wikkey in the middle and
+    /// the areas of the app on the right.
+    fn top_bar(&mut self, ui: &mut Ui, host: &mut Host, bar: Rect) {
         let t = ui.theme.clone();
         let id = Id::new("toolbar");
-        let b = |i: f32| rect(bar.right() - EDGE - 30.0 - i * 34.0, bar.y + 9.0, 30.0, 28.0);
-        let side = rect(bar.x + 12.0, bar.y + 9.0, 30.0, 28.0);
-        if ui.tool_button(id.with(1), side, Icon::Sidebar, "", false) {
-            self.store.prefs.sidebar = !self.store.prefs.sidebar;
+        let mid = bar.y + bar.h / 2.0;
+
+        // The mark: the W of the keycap lettering, in brass.
+        let mark = 17.0;
+        let mw = ui.legend_width("W", mark);
+        ui.legend(rect(bar.x + SIDE, mid - mark / 2.0, mw, mark), "W", mark, t.brass, Align::Left);
+        let nx = bar.x + SIDE + mw + 10.0;
+        let name_w = ui.label(rect(nx, bar.y, 120.0, bar.h), "Wikkey", TITLE, Weight::Medium, t.text, Align::Left);
+
+        // The panels and the on-screen keyboard, small, beside the name.
+        let mut x = nx + name_w + 22.0;
+        let switches: [(Icon, &str, u64); 4] = [
+            (Icon::Strip, "Show or hide the profiles", 1),
+            (Icon::BottomPanel, "Show or hide the key panel", 2),
+            (Icon::Notes, "Show or hide the notes", 3),
+            (Icon::Keyboard, "On-screen keyboard", 4),
+        ];
+        for (icon, tip, n) in switches {
+            let r = rect(x, mid - 15.0, 30.0, 30.0);
+            let on = n == 4 && self.store.prefs.onscreen;
+            if ui.tool_button(id.with(n), r, icon, "", on) {
+                match n {
+                    1 => self.store.prefs.sidebar = !self.store.prefs.sidebar,
+                    2 => self.store.prefs.inspector = !self.store.prefs.inspector,
+                    3 => self.store.prefs.bottom = !self.store.prefs.bottom,
+                    _ => self.toggle_onscreen(host),
+                }
+            }
+            ui.tooltip(id.with(10 + n), r, tip);
+            x += 32.0;
         }
-        ui.tooltip(id.with(11), side, "Show or hide the profiles");
-        if ui.tool_button(id.with(2), b(0.0), Icon::Inspector, "", false) {
-            self.store.prefs.inspector = !self.store.prefs.inspector;
-        }
-        ui.tooltip(id.with(12), b(0.0), "Show or hide the inspector");
-        if ui.tool_button(id.with(3), b(1.0), Icon::BottomPanel, "", false) {
-            self.store.prefs.bottom = !self.store.prefs.bottom;
-        }
-        ui.tooltip(id.with(13), b(1.0), "Show or hide the notes");
-        if ui.tool_button(id.with(4), b(2.0), Icon::Keyboard, "", self.store.prefs.onscreen) {
-            self.toggle_onscreen(host);
-        }
-        ui.tooltip(id.with(14), b(2.0), "On-screen keyboard");
+        let left_end = x;
+
+        // The areas, as one group of buttons at the right.
+        let views: [(Icon, &str); 5] = [(Icon::Key, VIEWS[0]), (Icon::Shortcut, VIEWS[1]), (Icon::Combo, VIEWS[2]), (Icon::Sliders, VIEWS[3]), (Icon::Play, VIEWS[4])];
+        let widths: Vec<f32> = views.iter().map(|(_, l)| 12.0 + 14.0 + 8.0 + ui.text_width(l, BODY, Weight::Regular) + 14.0).collect();
+        let full: f32 = widths.iter().sum::<f32>() + 8.0;
         let paused = self.store.prefs.paused;
-        if ui.tool_button(id.with(5), b(3.0), if paused { Icon::Play } else { Icon::Pause }, "", false) {
+        let (color, words) = if !self.perm {
+            (t.red, "Wikkey needs permission")
+        } else if self.snap.locked {
+            (t.madder, "The keyboard is locked")
+        } else if paused {
+            (t.ochre, "Wikkey is paused")
+        } else if self.snap.running || !self.live {
+            (t.green, "Wikkey is on")
+        } else {
+            (t.text3, "Wikkey is starting")
+        };
+        let ww = ui.text_width(words, BODY, Weight::Medium);
+        let cap_w = 16.0 + 8.0 + 10.0 + ww + 12.0 + 32.0 + 4.0;
+        // Labels go when the window is too narrow for them; the icons stay, with tips.
+        let labelled = left_end + 24.0 + cap_w + 24.0 + full + SIDE <= bar.right();
+        let group_w = if labelled { full } else { views.len() as f32 * 40.0 + 8.0 };
+        let group = rect(bar.right() - SIDE - group_w, mid - 21.0, group_w, 42.0);
+        ui.fill(group, PANEL_R, t.panel);
+        ui.border(group, PANEL_R, ui.px(), t.line);
+        let mut bx = group.x + 4.0;
+        for (i, (icon, label)) in views.iter().enumerate() {
+            let w = if labelled { widths[i] } else { 40.0 };
+            let r = rect(bx, group.y + 4.0, w, group.h - 8.0);
+            let res = ui.interact(id.with(40 + i as u64), r);
+            let current = self.store.prefs.view == i;
+            if current {
+                ui.fill(r, 8.0, t.select);
+            } else if res.hovered {
+                ui.fill(r, 8.0, t.hover);
+            }
+            let ink = if current || res.hovered { t.text } else { t.text2 };
+            if labelled {
+                ui.icon(*icon, pt(r.x + 12.0 + 7.0, r.y + r.h / 2.0), 14.0, ink);
+                ui.label(rect(r.x + 34.0, r.y, w - 34.0, r.h), label, BODY, Weight::Regular, ink, Align::Left);
+            } else {
+                ui.icon(*icon, r.center(), 15.0, ink);
+                ui.tooltip(id.with(50 + i as u64), r, label);
+            }
+            if res.clicked && !current {
+                self.store.prefs.view = i;
+                self.row = None;
+                self.search.clear();
+            }
+            bx += w;
+        }
+
+        // The state, in a capsule in the middle, with the button that pauses and resumes.
+        let cx = (bar.x + bar.w / 2.0 - cap_w / 2.0).clamp(left_end + 16.0, (group.x - 16.0 - cap_w).max(left_end + 16.0));
+        let cap = rect(cx.round(), mid - 21.0, cap_w, 42.0);
+        ui.fill(cap, 21.0, t.panel);
+        ui.border(cap, 21.0, ui.px(), t.line);
+        ui.dot(pt(cap.x + 20.0, mid), 4.5, color);
+        ui.label(rect(cap.x + 34.0, cap.y, ww + 4.0, cap.h), words, BODY, Weight::Medium, t.text, Align::Left);
+        let knob = rect(cap.right() - 36.0, mid - 16.0, 32.0, 32.0);
+        let res = ui.interact(id.with(5), knob);
+        ui.fill(knob, 16.0, if res.held { t.select } else if res.hovered { t.hover.mix(t.select, 0.5) } else { t.surface });
+        ui.icon(if paused { Icon::Play } else { Icon::Pause }, knob.center(), 13.0, t.text);
+        ui.tooltip(id.with(15), knob, if paused { "Resume: use the profile again" } else { "Pause: every key back to normal" });
+        if res.clicked {
             self.store.prefs.paused = !paused;
             self.sync(host);
-        }
-        ui.tooltip(id.with(15), b(3.0), if paused { "Resume: use the profile again" } else { "Pause: every key back to normal" });
-
-        let (color, words) = if !self.perm {
-            (t.red, "Needs permission")
-        } else if self.snap.locked {
-            (t.madder, "Keyboard locked")
-        } else if paused {
-            (t.ochre, "Paused")
-        } else if self.snap.running || !self.live {
-            (t.green, "On")
-        } else {
-            (t.text3, "Starting")
-        };
-        let ww = ui.text_width(words, BODY, Weight::Regular);
-        let status = rect(b(3.0).x - ww - 30.0, bar.y, ww + 22.0, bar.h);
-        ui.dot(pt(status.x + 4.0, status.y + status.h / 2.0), 4.0, color);
-        ui.label(rect(status.x + 14.0, status.y, ww + 4.0, status.h), words, BODY, Weight::Regular, t.text2, Align::Left);
-
-        let left = side.right() + 12.0;
-        let room = status.x - 12.0 - left;
-        let w = room.min(500.0);
-        let centered = (bar.x + (bar.w - w) / 2.0).max(left).min(status.x - 12.0 - w);
-        let mut view = self.store.prefs.view;
-        if ui.segmented(id.with(6), rect(centered, bar.y + 9.0, w, 28.0), &VIEWS, &mut view) {
-            self.store.prefs.view = view;
-            self.row = None;
-            self.search.clear();
         }
     }
 
     fn banner(&mut self, ui: &mut Ui, host: &mut Host, b: Rect) {
         let t = ui.theme.clone();
-        let card = b.inset_xy(EDGE, 8.0);
-        ui.fill(card, 8.0, t.surface);
-        ui.border(card, 8.0, ui.px(), t.line);
+        let card = b.inset_xy(SIDE, 6.0);
+        ui.fill(card, 10.0, t.panel);
+        ui.border(card, 10.0, ui.px(), t.line);
         ui.dot(pt(card.x + 18.0, card.y + 17.0), 4.0, t.red);
         let text_w = card.w - 300.0;
-        ui.label(rect(card.x + 32.0, card.y + 7.0, text_w, 20.0), "macOS has not yet allowed Wikkey to read the keyboard", BODY, Weight::Medium, t.text, Align::Left);
+        ui.label(rect(card.x + 32.0, card.y + 6.0, text_w, 22.0), "macOS has not yet allowed Wikkey to read the keyboard", BODY, Weight::Medium, t.text, Align::Left);
         ui.label(
             rect(card.x + 32.0, card.y + 26.0, text_w, 18.0),
             "You can edit and try profiles now. Keys change everywhere once Wikkey is allowed under Privacy & Security, Accessibility.",
@@ -369,112 +412,246 @@ impl Wikkey {
             Align::Left,
         );
         let id = Id::new("banner");
-        if ui.button(id.with(1), rect(card.right() - 252.0, card.y + 11.0, 112.0, 28.0), "Ask macOS", false) {
+        if ui.button(id.with(1), rect(card.right() - 256.0, card.y + 10.0, 116.0, 28.0), "Ask macOS", false) {
             Hook::ask_permission();
         }
-        if ui.button(id.with(2), rect(card.right() - 132.0, card.y + 11.0, 120.0, 28.0), "Open Settings", true) {
+        if ui.button(id.with(2), rect(card.right() - 132.0, card.y + 10.0, 120.0, 28.0), "Open Settings", true) {
             host.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, host: &mut Host, s: Rect) {
+    /// The profiles as a row of cards, the one in use outlined in brass, and at the end the
+    /// card that makes a new one.
+    fn profile_strip(&mut self, ui: &mut Ui, host: &mut Host, s: Rect) {
         let t = ui.theme.clone();
-        let id = Id::new("sidebar");
-        let footer = rect(s.x, s.bottom() - 50.0, s.w, 50.0);
-        let list = rect(s.x, s.y, s.w, s.h - 50.0);
-        let here = if cfg!(target_os = "macos") { "mac" } else { "windows" };
-        let (own, other): (Vec<usize>, Vec<usize>) = (0..presets().len()).filter(|i| presets()[*i].home != "any").partition(|i| presets()[*i].home == here);
-        let any: Vec<usize> = (0..presets().len()).filter(|i| presets()[*i].home == "any").collect();
-        let groups: [(&str, Vec<usize>); 3] = [
-            (if here == "mac" { "Ready-made, for this Mac" } else { "Ready-made, for this PC" }, own),
-            ("Ready-made, for any keyboard", any),
-            (if here == "mac" { "Ready-made, for a Windows PC" } else { "Ready-made, for a Mac" }, other),
-        ];
+        let id = Id::new("profiles");
+        let card_h = 56.0;
+        let cy = s.y + (s.h - card_h) / 2.0 - 2.0;
+        let label_size = 15.0;
+        let lw = ui.label(rect(s.x + SIDE, cy, 80.0, card_h), "Profile", label_size, Weight::Regular, t.text2, Align::Left);
+        let new_w = 156.0;
+        let new = rect(s.right() - SIDE - new_w, cy, new_w, card_h);
+        let list = rect(s.x + SIDE + lw + 16.0, cy - 3.0, new.x - 10.0 - (s.x + SIDE + lw + 16.0), card_h + 6.0);
+
         let n = self.store.entries.len();
-        let content = 40.0 + n as f32 * 52.0 + groups.iter().map(|g| 40.0 + g.1.len() as f32 * 44.0).sum::<f32>() + 12.0;
-        let off = ui.scroll_begin(id.with(1), list, content);
-        let mut y = list.y + 12.0 - off;
-        ui.label(rect(s.x + EDGE, y, s.w - 32.0, 20.0), "Profiles", SMALL, Weight::Regular, t.text2, Align::Left);
-        y += 26.0;
+        let text_max = 150.0;
+        let mut cards: Vec<(f32, String, String)> = Vec::new();
+        for e in &self.store.entries {
+            let (a, b) = two_lines(ui, &e.profile.name, BODY, text_max);
+            let tw = ui.text_width(&a, BODY, Weight::Medium).max(if b.is_empty() { 0.0 } else { ui.text_width(&b, BODY, Weight::Medium) }).min(text_max);
+            cards.push(((12.0 + 58.0 + 12.0 + tw + 16.0).max(150.0), a, b));
+        }
+        let gap = 10.0;
+        let total: f32 = cards.iter().map(|c| c.0 + gap).sum::<f32>() - gap;
+        let max = (total - list.w).max(0.0);
+        let mut off = self.strip_off;
+        if ui.hovering(list) && !ui.any_popup() {
+            off -= ui.input.scroll.x + ui.input.scroll.y;
+        }
+        // A profile chosen elsewhere (a menu, a key) is scrolled into view.
+        if self.strip_sel != self.sel {
+            self.strip_sel = self.sel;
+            let start: f32 = cards.iter().take(self.sel).map(|c| c.0 + gap).sum();
+            let end = start + cards.get(self.sel).map(|c| c.0).unwrap_or(0.0);
+            if start < off {
+                off = start;
+            } else if end > off + list.w {
+                off = end - list.w;
+            }
+        }
+        self.strip_off = off.clamp(0.0, max);
+        let off = self.strip_off.round();
+
+        ui.push_clip(list);
         let mut choose = None;
+        let mut menu = None;
+        let mut x = list.x - off;
         for i in 0..n {
-            let row = rect(s.x + 8.0, y, s.w - 16.0, 48.0);
-            let res = ui.interact(id.with(100 + i as u64), row);
+            let (w, a, b) = cards[i].clone();
+            let r = rect(x, cy, w, card_h);
+            x += w + gap;
+            if r.right() < list.x || r.x > list.right() {
+                continue;
+            }
+            let res = ui.interact(id.with(100 + i as u64), r);
             let selected = i == self.sel;
-            if selected || res.hovered {
-                ui.fill(row, 7.0, if selected { t.select } else { t.hover });
+            ui.fill(r, 10.0, if res.hovered && !selected { t.hover } else { t.panel });
+            if selected {
+                ui.border(r, 10.0, 1.5, t.brass);
+            } else {
+                ui.border(r, 10.0, ui.px(), t.line);
             }
             let p = &self.store.entries[i].profile;
-            let live = selected && self.perm && !self.store.prefs.paused;
             let form = crate::board::form_for(p, self.hardware);
-            let marks: Vec<(Key, wikkey_ui::Color)> = p.layers[0].keys.iter().filter_map(|(k, a)| crate::board::mark_for(a, &t).map(|m| (*k, m))).collect();
-            draw_miniature(ui, rect(row.x + 8.0, row.y + 10.0, 54.0, 28.0), &form, &marks);
+            let changes: Vec<(Key, Action)> = p.layers[0].keys.iter().map(|(k, a)| (*k, a.clone())).collect();
+            draw_miniature(ui, rect(r.x + 12.0, r.y + (r.h - 30.0) / 2.0, 58.0, 30.0), &form, &marks_of(&changes, &t));
+            let tx = r.x + 12.0 + 58.0 + 12.0;
+            let tw = r.right() - tx - 12.0;
             let weight = if selected { Weight::Medium } else { Weight::Regular };
-            let tx = row.x + 72.0;
-            let name_w = ui.text_width(&p.name, BODY, weight).min(row.right() - tx - 22.0);
-            ui.label(rect(tx, row.y + 6.0, row.right() - tx - 22.0, 18.0), &p.name, BODY, weight, t.text, Align::Left);
-            if live {
-                ui.dot(pt(tx + name_w + 8.0, row.y + 15.5), 3.0, t.green);
+            if b.is_empty() {
+                ui.label(rect(tx, r.y, tw, r.h), &a, BODY, weight, t.text, Align::Left);
+            } else {
+                ui.label(rect(tx, r.y + 8.0, tw, 20.0), &a, BODY, weight, t.text, Align::Left);
+                ui.label(rect(tx, r.y + 27.0, tw, 20.0), &b, BODY, weight, t.text, Align::Left);
             }
-            ui.label(rect(tx, row.y + 25.0, row.right() - tx - 8.0, 16.0), &summary(p), SMALL, Weight::Regular, t.text3, Align::Left);
+            ui.tooltip(id.with(300 + i as u64), r, &summary(p));
             if res.clicked {
                 choose = Some(i);
             }
-            y += 52.0;
-        }
-        let mut add = None;
-        for (title, items) in groups.iter() {
-            y += 14.0;
-            ui.label(rect(s.x + EDGE, y, s.w - 32.0, 20.0), title, SMALL, Weight::Regular, t.text2, Align::Left);
-            y += 26.0;
-            for i in items {
-                let info = &presets()[*i];
-                let row = rect(s.x + 8.0, y, s.w - 16.0, 40.0);
-                let res = ui.interact(id.with(500 + *i as u64), row);
-                if res.hovered {
-                    ui.fill(row, 7.0, t.hover);
-                }
-                let marks: Vec<(Key, wikkey_ui::Color)> = info.changes.iter().filter_map(|(k, a)| crate::board::mark_for(a, &t).map(|m| (*k, m))).collect();
-                draw_miniature(ui, rect(row.x + 13.0, row.y + 9.0, 46.0, 22.0), &info.form, &marks);
-                let tx = row.x + 72.0;
-                // Adding is one click on the row; under the pointer a + says so.
-                let room = row.right() - tx - if res.hovered { 26.0 } else { 8.0 };
-                ui.label(rect(tx, row.y + 3.0, room, 18.0), &info.name, BODY, Weight::Regular, t.text, Align::Left);
-                ui.label(rect(tx, row.y + 20.0, room, 16.0), &info.description, SMALL, Weight::Regular, t.text3, Align::Left);
-                if res.hovered {
-                    ui.icon(Icon::Plus, pt(row.right() - 13.0, row.y + 20.0), 11.0, t.text);
-                }
-                ui.tooltip(id.with(900 + *i as u64), row, "Add this profile");
-                if res.clicked {
-                    add = Some(*i);
-                }
-                y += 44.0;
+            if res.right_clicked {
+                menu = Some(i);
             }
         }
-        ui.scroll_end();
-        ui.hrule(s.x, footer.y, s.w, t.line);
-        let half = (s.w - 32.0 - 8.0) / 2.0;
-        if ui.button(id.with(2), rect(s.x + EDGE, footer.y + 11.0, half, 28.0), "New", false) {
-            self.add_profile(Profile::new("New profile"));
-            self.store.prefs.view = V_KEYS;
+        ui.pop_clip();
+
+        // The card that makes a new profile, always in view.
+        let res = ui.interact(id.with(2), new);
+        let open = ui.popup_is_open(id.with(2));
+        ui.fill(new, 10.0, if res.hovered || open { t.hover } else { t.panel });
+        ui.border(new, 10.0, ui.px(), t.line);
+        let nw = ui.text_width("New profile", BODY, Weight::Regular);
+        let nx = new.x + (new.w - nw - 24.0) / 2.0;
+        ui.icon(Icon::Plus, pt(nx + 6.0, new.y + new.h / 2.0), 12.0, t.text);
+        ui.label(rect(nx + 24.0, new.y, nw + 2.0, new.h), "New profile", BODY, Weight::Regular, t.text, Align::Left);
+        if res.clicked {
+            let h = self.new_menu_height();
+            ui.open_popup(id.with(2), rect(new.right() - 400.0, new.bottom() + 6.0, 400.0, h.min(ui.height - new.bottom() - 18.0)));
         }
-        if ui.button(id.with(3), rect(s.x + EDGE + half + 8.0, footer.y + 11.0, half, 28.0), "Import\u{2026}", false) {
-            host.open_file(1, "Choose a Wikkey profile file");
+        self.new_profile_menu(ui, host, id.with(2));
+
+        if let Some(i) = menu {
+            self.strip_menu = i;
+            let m = ui.input.mouse;
+            ui.open_popup(id.with(3), rect(m.x, m.y, 230.0, 5.0 * 30.0 + 8.0));
+        }
+        if let Some(p) = ui.begin_popup(id.with(3)) {
+            let items = ["Use this profile", "Name and settings\u{2026}", "Duplicate", "Export\u{2026}", "Delete\u{2026}"];
+            let mut picked = None;
+            for (k, label) in items.iter().enumerate() {
+                let r = rect(p.x + 4.0, p.y + 4.0 + k as f32 * 30.0, p.w - 8.0, 30.0);
+                let ir = ui.interact(id.with(400 + k as u64), r);
+                if ir.hovered {
+                    ui.fill(r, 6.0, t.hover);
+                }
+                ui.label(r.inset_xy(12.0, 0.0), label, BODY, Weight::Regular, t.text, Align::Left);
+                if ir.clicked {
+                    picked = Some(k);
+                }
+            }
+            ui.end_popup();
+            if let Some(k) = picked {
+                ui.close_popup();
+                if self.strip_menu != self.sel {
+                    self.select(self.strip_menu);
+                }
+                match k {
+                    1 => self.store.prefs.view = V_OPTIONS,
+                    2 => {
+                        let mut copy = self.profile().clone();
+                        copy.name = format!("{} copy", copy.name);
+                        self.add_profile(copy);
+                    }
+                    3 => host.save_file(2, "Save this profile as a file", &format!("{}.json", self.profile().name)),
+                    4 => {
+                        self.store.prefs.view = V_OPTIONS;
+                        self.confirm_delete = true;
+                    }
+                    _ => {}
+                }
+                self.sync(host);
+            }
         }
         if let Some(i) = choose {
             self.select(i);
             self.sync(host);
         }
-        if let Some(i) = add {
-            self.add_preset(i);
-            self.store.prefs.view = if self.profile().layers.iter().all(|l| l.keys.is_empty()) { V_SHORTCUTS } else { V_KEYS };
-            self.sync(host);
+    }
+
+    /// The groups of ready-made profiles: for this kind of computer, for any keyboard, for
+    /// the other kind.
+    fn ready_made_groups() -> [(&'static str, Vec<usize>); 3] {
+        let here = if cfg!(target_os = "macos") { "mac" } else { "windows" };
+        let (own, other): (Vec<usize>, Vec<usize>) = (0..presets().len()).filter(|i| presets()[*i].home != "any").partition(|i| presets()[*i].home == here);
+        let any: Vec<usize> = (0..presets().len()).filter(|i| presets()[*i].home == "any").collect();
+        [
+            (if here == "mac" { "Ready-made, for this Mac" } else { "Ready-made, for this PC" }, own),
+            ("Ready-made, for any keyboard", any),
+            (if here == "mac" { "Ready-made, for a Windows PC" } else { "Ready-made, for a Mac" }, other),
+        ]
+    }
+
+    fn new_menu_height(&self) -> f32 {
+        8.0 + 2.0 * 40.0 + 12.0 + Self::ready_made_groups().iter().filter(|g| !g.1.is_empty()).map(|g| 34.0 + g.1.len() as f32 * 50.0).sum::<f32>() + 8.0
+    }
+
+    /// The pop-up of the New profile card: an empty profile, a file, or a ready-made one.
+    fn new_profile_menu(&mut self, ui: &mut Ui, host: &mut Host, id: Id) {
+        let t = ui.theme.clone();
+        let Some(p) = ui.begin_popup(id) else { return };
+        let content = self.new_menu_height();
+        let off = ui.scroll_begin(id.with(1), p, content);
+        let mut y = p.y + 8.0 - off;
+        let mut action: Option<i64> = None;
+        for (k, (icon, label)) in [(Icon::Plus, "Empty profile"), (Icon::Import, "Import from a file\u{2026}")].into_iter().enumerate() {
+            let r = rect(p.x + 6.0, y, p.w - 12.0, 36.0);
+            let res = ui.interact(id.with(10 + k as u64), r);
+            if res.hovered {
+                ui.fill(r, 6.0, t.hover);
+            }
+            ui.icon(icon, pt(r.x + 20.0, r.y + r.h / 2.0), 13.0, t.text2);
+            ui.label(rect(r.x + 42.0, r.y, r.w - 50.0, r.h), label, BODY, Weight::Regular, t.text, Align::Left);
+            if res.clicked {
+                action = Some(-1 - k as i64);
+            }
+            y += 40.0;
         }
+        ui.hrule(p.x + 12.0, y + 4.0, p.w - 24.0, t.line);
+        y += 12.0;
+        for (title, items) in Self::ready_made_groups().iter() {
+            if items.is_empty() {
+                continue;
+            }
+            ui.label(rect(p.x + 18.0, y + 6.0, p.w - 36.0, 22.0), title, SMALL, Weight::Regular, t.text2, Align::Left);
+            y += 34.0;
+            for i in items {
+                let info = &presets()[*i];
+                let r = rect(p.x + 6.0, y, p.w - 12.0, 46.0);
+                let res = ui.interact(id.with(500 + *i as u64), r);
+                if res.hovered {
+                    ui.fill(r, 6.0, t.hover);
+                }
+                draw_miniature(ui, rect(r.x + 10.0, r.y + 10.0, 52.0, 26.0), &info.form, &marks_of(&info.changes, &t));
+                let tx = r.x + 76.0;
+                ui.label(rect(tx, r.y + 4.0, r.right() - tx - 10.0, 20.0), &info.name, BODY, Weight::Regular, t.text, Align::Left);
+                ui.label(rect(tx, r.y + 23.0, r.right() - tx - 10.0, 18.0), &info.description, SMALL, Weight::Regular, t.text2, Align::Left);
+                if res.clicked {
+                    action = Some(*i as i64);
+                }
+                y += 50.0;
+            }
+        }
+        ui.scroll_end();
+        ui.end_popup();
+        let Some(a) = action else { return };
+        ui.close_popup();
+        match a {
+            -1 => {
+                self.add_profile(Profile::new("New profile"));
+                self.store.prefs.view = V_KEYS;
+            }
+            -2 => host.open_file(1, "Choose a Wikkey profile file"),
+            i => {
+                self.add_preset(i as usize);
+                self.store.prefs.view = if self.profile().layers.iter().all(|l| l.keys.is_empty()) { V_SHORTCUTS } else { V_KEYS };
+            }
+        }
+        self.sync(host);
     }
 
     fn notes(&mut self, ui: &mut Ui, b: Rect) {
         let t = ui.theme.clone();
-        let mut lines: Vec<(wikkey_ui::Color, String)> = Vec::new();
+        panel(ui, b);
+        let mut lines: Vec<(Color, String)> = Vec::new();
         for problem in self.profile().problems() {
             lines.push((t.red, problem));
         }
@@ -502,75 +679,41 @@ impl Wikkey {
         if self.live {
             lines.push((t.text3, format!("{} key events handled since Wikkey opened. Nothing typed is stored.", self.snap.handled)));
         }
-        ui.label(rect(b.x + EDGE, b.y + 10.0, 200.0, 20.0), "Notes", SMALL, Weight::Regular, t.text2, Align::Left);
-        let list = rect(b.x, b.y + 34.0, b.w, b.h - 38.0);
+        ui.label(rect(b.x + PAD, b.y + 8.0, 200.0, 22.0), "Notes", BODY, Weight::Medium, t.text, Align::Left);
+        let list = rect(b.x, b.y + 32.0, b.w, b.h - 36.0);
         let off = ui.scroll_begin(Id::new("notes"), list, lines.len() as f32 * 24.0 + 6.0);
         for (i, (color, text)) in lines.iter().enumerate() {
             let y = list.y + i as f32 * 24.0 - off;
-            ui.dot(pt(b.x + EDGE + 4.0, y + 11.0), 3.0, *color);
-            ui.label(rect(b.x + EDGE + 16.0, y, b.w - 48.0, 22.0), text, BODY, Weight::Regular, t.text, Align::Left);
+            ui.dot(pt(b.x + PAD + 4.0, y + 11.0), 3.0, *color);
+            ui.label(rect(b.x + PAD + 16.0, y, b.w - PAD * 2.0 - 24.0, 22.0), text, BODY, Weight::Regular, t.text, Align::Left);
         }
         ui.scroll_end();
     }
 
     // ---- keys ----------------------------------------------------------------------------
 
-    fn keys_view(&mut self, ui: &mut Ui, mut area: Rect) {
+    /// The keyboard, as large as the room allows, the keys it does not draw in a slim strip
+    /// under it, and the deck of panels at the bottom.
+    fn keys_view(&mut self, ui: &mut Ui, area: Rect) {
         let t = ui.theme.clone();
         let id = Id::new("keys");
         let profile = self.profile().clone();
         let form = self.form();
         let ctx = LookContext { legends: &self.legends, flavor: self.flavor(), symbols: profile.settings.symbol_legends, theme: &t };
-        let whole = area;
+        let layer = self.layer.min(profile.layers.len() - 1);
 
-        // Layer names.
-        let tabs = area.cut_top(52.0);
-        let mut x = tabs.x + EDGE;
-        for (i, layer) in profile.layers.iter().enumerate() {
-            let w = ui.text_width(&layer.name, BODY, Weight::Medium) + 28.0;
-            let r = rect(x, tabs.y + 14.0, w, 28.0);
-            let res = ui.interact(id.with(100 + i as u64), r);
-            let selected = i == self.layer;
-            if selected {
-                ui.fill(r, 6.0, t.surface);
-                ui.border(r, 6.0, ui.px(), t.line);
-            } else if res.hovered {
-                ui.fill(r, 6.0, t.hover);
-            }
-            let weight = if selected { Weight::Medium } else { Weight::Regular };
-            ui.label(r, &layer.name, BODY, weight, if selected { t.text } else { t.text2 }, Align::Center);
-            if i > 0 && self.snap.layers.get(i).copied().unwrap_or(false) {
-                ui.dot(pt(r.right() - 8.0, r.y + 8.0), 2.5, t.blue);
-            }
-            if res.pressed {
-                self.layer = i;
-                self.key = None;
-            }
-            x += w + 4.0;
-        }
-        let plus = rect(x + 2.0, tabs.y + 14.0, 28.0, 28.0);
-        if ui.tool_button(id.with(2), plus, Icon::Plus, "", false) && profile.layers.len() < 16 {
-            let name = (profile.layers.len()..).map(|n| format!("Layer {n}")).find(|n| profile.layer_index(n).is_none()).unwrap_or_default();
-            self.store.entries[self.sel].profile.layers.push(Layer { name, ..Layer::default() });
-            self.layer = profile.layers.len();
-            self.key = None;
-        }
-        ui.tooltip(id.with(3), plus, "Add a layer: another set of keys");
-        let hint = if self.layer == 0 { "Choose a key to change what it does." } else { "Keys left as they are fall through to the layer below." };
-        let hw = ui.text_width(hint, SMALL, Weight::Regular);
-        if plus.right() + hw + 40.0 < tabs.right() {
-            ui.label(rect(tabs.right() - hw - EDGE, tabs.y + 14.0, hw + 2.0, 28.0), hint, SMALL, Weight::Regular, t.text3, Align::Left);
-        }
-
-        // Keys that are on no keyboard drawing: fn, media keys, mouse buttons.
+        // Keys that are on no keyboard drawing: fn, media keys, mouse buttons, and keys this
+        // layer changes that the drawing does not have.
         let mut extras: Vec<Key> = Vec::new();
         if !form.caps.iter().any(|c| c.key == Key::FN) && cfg!(target_os = "macos") {
             extras.push(Key::FN);
         }
         extras.extend((0x101..=0x110).map(Key).filter(|k| !form.caps.iter().any(|c| c.key == *k)));
         extras.extend((0x122..=0x124).map(Key));
+        let mut stray: Vec<Key> = profile.layers[layer].keys.keys().copied().filter(|k| !form.caps.iter().any(|c| c.key == *k) && !extras.contains(k)).collect();
+        stray.sort_by_key(|k| k.0);
+        extras.extend(stray);
 
-        let layer = self.layer.min(profile.layers.len() - 1);
         let selected = self.key;
         let held = self.snap.physical.clone();
         let look_of = |key: Key| -> Look {
@@ -590,53 +733,32 @@ impl Wikkey {
             look
         };
 
-        // What this layer changes, in the order of the drawing, then the keys outside it.
-        let bound = &profile.layers[layer].keys;
-        let mut changed: Vec<(Key, Action)> = form.caps.iter().filter_map(|c| bound.get(&c.key).map(|a| (c.key, a.clone()))).collect();
-        let mut rest: Vec<(Key, Action)> = bound.iter().filter(|(k, _)| !form.caps.iter().any(|c| c.key == **k)).map(|(k, a)| (*k, a.clone())).collect();
-        rest.sort_by_key(|(k, _)| k.0);
-        changed.extend(rest);
-
-        // The keyboard takes the width, leaving room below for the summary.
-        let side = 22.0;
-        let content = area.inset_xy(side, 0.0);
-        let item_h = 38.0;
-        let cap_h = 26.0;
-        let widest = changed.iter().map(|(k, _)| small_cap_width(ui, &ctx.key(*k), cap_h).min(70.0)).fold(cap_h, f32::max);
-        let briefs: Vec<Brief> = changed.iter().map(|(k, a)| brief(&ctx, *k, a)).collect();
-        // As many columns as the longest line allows, so that lines are not cut.
-        let longest = briefs.iter().map(|b| b.width(ui, &ctx)).fold(0.0, f32::max);
-        let need = 8.0 + widest + 28.0 + 12.0 + longest + 20.0;
-        let cols = (1..=3).rev().find(|c| content.w / *c as f32 >= need && *c <= changed.len().max(1)).unwrap_or(1);
-        let summary_h = 30.0 + changed.len().div_ceil(cols).max(1) as f32 * item_h;
-        let room_guess = (area.h - 20.0 - 240.0 - 36.0).max(120.0);
-        let guess = place(rect(content.x, area.y + 8.0, content.w, room_guess), &form, 76.0);
-
-        // The keys that are on no drawing sit in a small strip case of their own.
-        let su = (guess.unit * 0.62).clamp(22.0, 30.0).round();
+        // From the bottom up: a margin, the deck, the companion strip; the keyboard gets
+        // what is left, and shrinks before anything overlaps.
+        let mut room = area;
+        room.cut_bottom(14.0);
+        let dh = ui.animate(Id::new("deck-height"), if self.store.prefs.inspector { DECK_H } else { 0.0 }, 900.0);
+        let deck = if dh > 0.5 { Some(room.cut_bottom(dh)) } else { None };
+        room.cut_bottom(12.0);
+        room.cut_top(12.0);
+        let content = room.inset_xy(SIDE, 0.0);
+        let guess = place(rect(content.x, room.y, content.w, room.h - 64.0), &form, 84.0);
         let key_w = 1.3;
-        let fits = ((content.w / su - CASE_PAD * 2.0) / key_w).floor().max(1.0) as usize;
-        let rows = if extras.len() <= fits { 1 } else { extras.len().div_ceil(fits).max(2) };
-        let per_row = extras.len().div_ceil(rows).max(1);
         let strip = Form {
             id: "strip",
             name: "strip",
             flavor: form.flavor,
-            width: per_row as f32 * key_w,
-            height: rows as f32,
-            caps: extras.iter().enumerate().map(|(i, k)| Cap { key: *k, x: (i % per_row) as f32 * key_w, y: (i / per_row) as f32, w: key_w, h: 1.0, extra: None }).collect(),
+            width: extras.len() as f32 * key_w,
+            height: 1.0,
+            caps: extras.iter().enumerate().map(|(i, k)| Cap { key: *k, x: i as f32 * key_w, y: 0.0, w: key_w, h: 1.0, extra: None }).collect(),
         };
-        let strip_h = case_size(&strip).1 * su;
-        let extras_h = if extras.is_empty() { 0.0 } else { 30.0 + strip_h + su * 0.4 };
-        let below_h = summary_h + 18.0 + extras_h;
-        let room = (area.h - 20.0 - below_h.min(240.0) - 36.0).max(120.0);
-        let mut p = place(rect(content.x, area.y + 8.0, content.w, room), &form, 76.0);
-        let case = case_rect(p, &form);
-        // The board and what is under it are one group, set a little above the middle.
-        let group_h = case.h + p.unit * 0.5 + 28.0 + below_h;
-        let free = area.h - 16.0 - group_h;
-        let dy = (area.y + 8.0 + free.max(0.0) * 0.38 - case.y).round();
-        p.y += dy;
+        let (sw, sh) = case_size(&strip);
+        let su = (guess.unit * 0.5).clamp(16.0, 28.0).min((content.w - 120.0) / sw.max(1.0)).floor();
+        let strip_area = if extras.is_empty() { None } else { Some(room.cut_bottom((sh * su).ceil())) };
+        if strip_area.is_some() {
+            room.cut_bottom(14.0);
+        }
+        let p = place(rect(content.x, room.y, content.w, room.h), &form, 84.0);
         let case = case_rect(p, &form);
         self.board_at = Some(p);
         self.board_unit = p.unit;
@@ -646,49 +768,14 @@ impl Wikkey {
                 self.store.prefs.inspector = true;
             }
         }
-
-        let list = rect(content.x - 8.0, case.bottom() + p.unit * 0.5 + 14.0, content.w + 16.0, 0.0);
-        let list = rect(list.x, list.y, list.w, (area.bottom() - list.y - 4.0).max(40.0));
-        let off = ui.scroll_begin(id.with(5), list, below_h + 16.0);
-        let mut y = list.y + 4.0 - off;
-        let x0 = content.x;
-        ui.label(rect(x0, y, 300.0, 20.0), "On this layer", SMALL, Weight::Regular, t.text2, Align::Left);
-        y += 28.0;
-        if changed.is_empty() {
-            let quiet = if layer == 0 { "Nothing is changed yet. Choose a key above to give it another job." } else { "Nothing is set on this layer yet. Keys left as they are fall through to the layer below." };
-            ui.label(rect(x0, y, content.w, item_h - 6.0), quiet, BODY, Weight::Regular, t.text3, Align::Left);
-        }
-        let col_w = content.w / cols as f32;
-        // Read down each column, then across.
-        let per_col = changed.len().div_ceil(cols).max(1);
-        for (i, ((key, action), b)) in changed.iter().zip(&briefs).enumerate() {
-            let cell = rect(x0 - 8.0 + (i / per_col) as f32 * col_w, y + (i % per_col) as f32 * item_h, col_w - 8.0, item_h - 4.0);
-            let res = ui.interact(id.with(6000 + key.0 as u64), cell);
-            if selected == Some(*key) || res.hovered {
-                ui.fill(cell, 7.0, if selected == Some(*key) { t.select } else { t.hover });
-            }
-            let legend = ctx.key(*key);
-            let cap_w = small_cap_width(ui, &legend, cap_h).min(70.0);
-            small_cap(ui, rect(cell.x + 8.0, cell.y + (cell.h - cap_h) / 2.0 - 1.0, cap_w, cap_h), &legend, look_of(*key).modifier);
-            let ax = cell.x + 8.0 + widest + 14.0;
-            ui.icon(Icon::Arrow, pt(ax, cell.y + cell.h / 2.0), 10.0, t.text3);
-            let tx = ax + 14.0;
-            if let Some(mark) = crate::board::mark_for(action, &t) {
-                ui.dot(pt(tx + 3.0, cell.y + cell.h / 2.0), 3.0, mark);
-            }
-            b.draw(ui, &ctx, rect(tx + 12.0, cell.y, cell.right() - tx - 18.0, cell.h));
-            if res.pressed {
-                self.key = Some(*key);
-                self.store.prefs.inspector = true;
-            }
-        }
-        y += summary_h - 28.0 + 18.0;
-        if !extras.is_empty() {
-            ui.label(rect(x0, y, 300.0, 20.0), "Keys not in the drawing", SMALL, Weight::Regular, t.text2, Align::Left);
-            y += 30.0;
-            let (sw, _) = case_size(&strip);
-            let sp = Placement { unit: su, x: (case.x + (case.w - sw * su) / 2.0).max(x0).round() + CASE_PAD * su, y: (y + CASE_PAD * su).round() };
+        if let Some(sa) = strip_area {
+            let x = (content.x + (content.w - sw * su) / 2.0).round();
+            let sp = Placement { unit: su, x: x + (CASE_PAD * su).round(), y: (sa.y + CASE_PAD * su).round() };
             let sc = case_rect(sp, &strip);
+            let lw = ui.text_width("Other keys", SMALL, Weight::Regular);
+            if sc.x - 14.0 - lw > content.x {
+                ui.label(rect(sc.x - 14.0 - lw, sc.y, lw + 2.0, sc.h - CASE_LIP * su), "Other keys", SMALL, Weight::Regular, t.text2, Align::Left);
+            }
             if let Some((key, res)) = draw_form(ui, id.with(7), sp, &strip, Frame::Strip, sc, &look_of) {
                 if res.pressed {
                     self.key = Some(key);
@@ -696,34 +783,134 @@ impl Wikkey {
                 }
             }
         }
-        ui.scroll_end();
-        // Asked last, so that a press on a cap or a tab is theirs: only a press on the
+        // Asked after the caps, so that a press on a cap is theirs: only a press on the
         // empty background takes the selection away.
-        if ui.interact(id.with(1), whole).pressed {
+        let background = rect(area.x, area.y, area.w, deck.map(|d| d.y).unwrap_or(area.bottom()) - area.y);
+        if ui.interact(id.with(1), background).pressed {
             self.key = None;
         }
+        if let Some(d) = deck {
+            ui.push_clip(d);
+            self.deck(ui, rect(d.x + SIDE, d.y, d.w - SIDE * 2.0, DECK_H));
+            ui.pop_clip();
+        }
     }
 
-    // ---- inspector -----------------------------------------------------------------------
-
-    fn inspector(&mut self, ui: &mut Ui, r: Rect) {
-        let view = self.store.prefs.view;
-        let off = ui.scroll_begin(Id::new("inspector-scroll"), r, self.inspector_h);
-        let mut col = Col { x: r.x + EDGE, y: r.y + EDGE - off, w: r.w - EDGE * 2.0 };
-        let top = col.y;
-        match view {
-            V_KEYS => match self.key {
-                Some(key) => self.key_inspector(ui, &mut col, key),
-                None => self.layer_inspector(ui, &mut col),
-            },
-            V_SHORTCUTS => self.shortcut_inspector(ui, &mut col),
-            _ => self.combo_inspector(ui, &mut col),
+    /// Three panels under the keyboard: the chosen key, what it does, and the layers.
+    fn deck(&mut self, ui: &mut Ui, d: Rect) {
+        let gap = 14.0;
+        let w = d.w - gap * 2.0;
+        let w1 = (w * 0.30).round();
+        let w3 = (w * 0.22).round().max(220.0);
+        let w2 = w - w1 - w3;
+        let p1 = rect(d.x, d.y, w1, d.h);
+        let p2 = rect(p1.right() + gap, d.y, w2, d.h);
+        let p3 = rect(p2.right() + gap, d.y, w3, d.h);
+        for p in [p1, p2, p3] {
+            panel(ui, p);
         }
-        self.inspector_h = col.y - top + EDGE * 2.0;
+        self.key_card(ui, p1);
+        self.behaviour_panel(ui, p2);
+        self.layers_panel(ui, p3);
+    }
+
+    /// The chosen key: a portrait of its cap, its name, what it does now, and the way back.
+    fn key_card(&mut self, ui: &mut Ui, r: Rect) {
+        let t = ui.theme.clone();
+        let id = Id::new("key-card");
+        let mut profile = self.profile().clone();
+        let layer = self.layer.min(profile.layers.len() - 1);
+        let flavor = self.flavor();
+        let ctx = LookContext { legends: &self.legends, flavor, symbols: profile.settings.symbol_legends, theme: &t };
+        let Some(key) = self.key else {
+            let n = profile.layers[layer].keys.len();
+            ui.label(rect(r.x + PAD, r.y + 14.0, r.w - PAD * 2.0, 24.0), "No key chosen", TITLE, Weight::Medium, t.text, Align::Left);
+            let h = ui.paragraph(rect(r.x + PAD, r.y + 50.0, r.w - PAD * 2.0, 60.0), "Choose a key on the keyboard to see what it does and to change it.", BODY, t.text2);
+            let count = match n {
+                0 if layer == 0 => "Nothing on this layer is changed yet.".to_string(),
+                0 => "Nothing is set on this layer yet. Keys left as they are fall through to the layer below.".to_string(),
+                1 => "This layer changes 1 key.".to_string(),
+                n => format!("This layer changes {n} keys."),
+            };
+            ui.paragraph(rect(r.x + PAD, r.y + 58.0 + h, r.w - PAD * 2.0, 60.0), &count, BODY, t.text3);
+            return;
+        };
+        let bound = profile.layers[layer].keys.get(&key).cloned();
+        let action = bound.clone().unwrap_or(Action::Transparent);
+        let size = (r.h - 56.0).min(r.w * 0.36).min(118.0).round();
+        let cap = rect(r.x + PAD + 2.0, r.y + (r.h - size) / 2.0 - 4.0, size, size);
+        let mut look = ctx.look(key, &action);
+        if bound.is_none() && layer > 0 {
+            let below = effective(&profile, &(0..profile.layers.len()).map(|i| i < layer).collect::<Vec<_>>(), key);
+            look = if profile.layers[layer].block { ctx.look(key, &Action::None) } else { ctx.look(key, &below) };
+        }
+        lone_cap(ui, cap, size, &look);
+        if key == Key::CAPS_LOCK && cfg!(target_os = "macos") && bound.is_some() {
+            ui.tooltip(id.with(4), cap, "Captured while this profile is on, so it can be held; put back when Wikkey pauses or quits");
+        }
+        let tx = cap.right() + 20.0;
+        let tw = r.right() - PAD - tx;
+        let now = match &bound {
+            Some(a) => brief(&ctx, key, a),
+            None if layer == 0 => "Does what it always did".to_string(),
+            None if profile.layers[layer].block => "Does nothing on this layer".to_string(),
+            None => "Falls through to the layer below".to_string(),
+        };
+        let name_size = 20.0;
+        ui.label(rect(tx, r.y + 14.0, tw, 28.0), &key.title(flavor), name_size, Weight::Medium, t.text, Align::Left);
+        let lines = wrapped_lines(ui, &now, BODY, tw).min(3);
+        ui.push_clip(rect(tx, r.y + 46.0, tw, 3.0 * 20.0 + 2.0));
+        ui.paragraph(rect(tx, r.y + 46.0, tw, 60.0), &now, BODY, t.text2);
+        ui.pop_clip();
+        let on = format!("On the layer {}", profile.layers[layer].name);
+        ui.label(rect(tx, r.y + 50.0 + lines as f32 * 20.0, tw, 18.0), &on, SMALL, Weight::Regular, t.text3, Align::Left);
+        let b = rect(tx, r.bottom() - PAD - 30.0, tw.min(170.0), 30.0);
+        if bound.is_some() {
+            if ui.button(id.with(2), b, "Reset to normal", false) {
+                profile.layers[layer].keys.remove(&key);
+            }
+        } else if ui.button(id.with(3), b, "Switch this key off", false) {
+            profile.layers[layer].keys.insert(key, Action::None);
+        }
+        if profile != *self.profile() {
+            *self.profile_mut() = profile;
+        }
+    }
+
+    /// What the chosen key does, its editor laid out in columns; with no key chosen, the
+    /// settings of the layer shown.
+    fn behaviour_panel(&mut self, ui: &mut Ui, r: Rect) {
+        let t = ui.theme.clone();
+        let inner = r.inset(1.0);
+        let off = ui.scroll_begin(Id::new("deck-scroll"), inner, self.deck_h);
+        let top = r.y - off;
+        let layer = self.layer.min(self.profile().layers.len() - 1);
+        let title = match self.key {
+            Some(_) => "Change key behaviour".to_string(),
+            None if layer == 0 => "Base layer".to_string(),
+            None => format!("Layer \u{201C}{}\u{201D}", self.profile().layers[layer].name),
+        };
+        let menu_w = (r.w * 0.42).clamp(170.0, 240.0);
+        ui.label(rect(r.x + PAD, top + 12.0, r.w - PAD * 3.0 - menu_w, 28.0), &title, TITLE, Weight::Medium, t.text, Align::Left);
+        let gap = 18.0;
+        let cw = r.w - PAD * 2.0;
+        let columns = ((cw + gap) / (230.0 + gap)).floor().clamp(1.0, 3.0) as usize;
+        let col_w = ((cw - gap * (columns - 1) as f32) / columns as f32).floor();
+        let mut col = Col::flowing(r.x + PAD, top + 50.0, r.bottom() - 10.0 - off, col_w, gap, columns);
+        match self.key {
+            Some(key) => {
+                let kind = rect(r.right() - PAD - menu_w, top + 12.0, menu_w, 28.0);
+                col.kind_at = Some(kind);
+                self.what_it_does = Some(kind);
+                self.key_editor(ui, &mut col, key);
+            }
+            None => self.layer_settings(ui, &mut col),
+        }
+        self.deck_h = col.deepest() - top + 6.0;
         ui.scroll_end();
     }
 
-    fn key_inspector(&mut self, ui: &mut Ui, col: &mut Col, key: Key) {
+    fn key_editor(&mut self, ui: &mut Ui, col: &mut Col, key: Key) {
         let t = ui.theme.clone();
         let id = Id::new("key-inspector");
         let mut profile = self.profile().clone();
@@ -732,43 +919,6 @@ impl Wikkey {
         let ctx = LookContext { legends: &self.legends, flavor, symbols: profile.settings.symbol_legends, theme: &t };
         let bound = profile.layers[layer].keys.get(&key).cloned();
         let mut action = bound.clone().unwrap_or(Action::Transparent);
-
-        // A portrait of the key, about twice its size on the board, with its name beside it.
-        let size = (self.board_unit * 2.0).clamp(76.0, 104.0).round();
-        let head = col.row(size);
-        let mut look = ctx.look(key, &action);
-        if bound.is_none() && layer > 0 {
-            let below = effective(&profile, &(0..profile.layers.len()).map(|i| i < layer).collect::<Vec<_>>(), key);
-            look = if profile.layers[layer].block { ctx.look(key, &Action::None) } else { ctx.look(key, &below) };
-        }
-        lone_cap(ui, rect(head.x, head.y, size, size), size, &look);
-        let tx = head.x + size + 18.0;
-        let tw = head.right() - tx;
-        let mid = head.y + size / 2.0;
-        let now = match &bound {
-            Some(a) => match brief(&ctx, key, a) {
-                Brief::Words(w) => w,
-                Brief::Caps(_) => a.describe(flavor),
-            },
-            None if layer == 0 => "Does what it always did".to_string(),
-            None if profile.layers[layer].block => "Does nothing on this layer".to_string(),
-            None => "Falls through to the layer below".to_string(),
-        };
-        // The name, what the key does now (wrapped, never cut) and the layer, as one block
-        // centred on the portrait.
-        let lines = wrapped_lines(ui, &now, BODY, tw).min(3);
-        let block = 22.0 + lines as f32 * 19.0 + 20.0;
-        let top = (mid - block / 2.0).max(head.y);
-        ui.label(rect(tx, top, tw, 22.0), &key.title(flavor), TITLE, Weight::Medium, t.text, Align::Left);
-        ui.paragraph(rect(tx, top + 22.0, tw, 60.0), &now, BODY, t.text2);
-        let on = format!("On the layer {}", profile.layers[layer].name);
-        ui.label(rect(tx, top + 24.0 + lines as f32 * 19.0, tw, 16.0), &on, SMALL, Weight::Regular, t.text3, Align::Left);
-        col.gap(10.0);
-        ui.hrule(col.x, col.y, col.w, t.line);
-        col.gap(14.0);
-        col.heading(ui, "What it does");
-        self.what_it_does = Some(rect(col.x, col.y, col.w, 28.0));
-
         let layers: Vec<String> = profile.layers.iter().map(|l| l.name.clone()).collect();
         let profiles: Vec<String> = self.store.names().into_iter().filter(|n| *n != profile.name).collect();
         let ed = Ed { look: &ctx, layers: &layers, profiles: &profiles };
@@ -780,35 +930,30 @@ impl Wikkey {
                 profile.layers[layer].keys.insert(key, action.clone());
             }
         }
-        col.gap(6.0);
-        let r = col.row(28.0);
-        if bound.is_some() {
-            if ui.button(id.with(2), rect(r.x, r.y, 150.0, r.h), "Put back to normal", false) {
-                profile.layers[layer].keys.remove(&key);
+        match &action {
+            Action::Transparent if layer == 0 => col.note(ui, "Unchanged: the key does what it always did. Choose what it should do instead from the menu above."),
+            Action::Transparent => col.note(ui, "Unchanged: the key does what the layer below says. Choose what it should do on this layer from the menu above."),
+            Action::None => col.note(ui, "Switched off: pressing it has no effect at all."),
+            Action::CapsWord | Action::LockKeyboard | Action::NextProfile | Action::Pause | Action::OnScreen => {
+                let what = action.describe(flavor);
+                col.note(ui, &format!("{what}. Nothing more to set."));
             }
-        } else if ui.button(id.with(3), rect(r.x, r.y, 150.0, r.h), "Switch this key off", false) {
-            profile.layers[layer].keys.insert(key, Action::None);
+            _ => {}
         }
         if key == Key::FN {
             col.note(ui, "The fn key can be given another job, but the top row keeps reacting to it: that happens inside the keyboard.");
-        }
-        if key == Key::CAPS_LOCK && cfg!(target_os = "macos") && bound.is_some() {
-            col.note(ui, "While this profile is on, Caps Lock is captured below the event system so that it can be held. It is put back when Wikkey pauses or quits.");
         }
         if profile != *self.profile() {
             *self.profile_mut() = profile;
         }
     }
 
-    fn layer_inspector(&mut self, ui: &mut Ui, col: &mut Col) {
-        let t = ui.theme.clone();
+    fn layer_settings(&mut self, ui: &mut Ui, col: &mut Col) {
         let id = Id::new("layer-inspector");
         let mut profile = self.profile().clone();
         let layer = self.layer.min(profile.layers.len() - 1);
-        let head = col.row(26.0);
-        ui.label(head, if layer == 0 { "Base layer" } else { "Layer" }, TITLE, Weight::Medium, t.text, Align::Left);
         if layer == 0 {
-            col.note(ui, "The base layer is always on. Choose a key in the drawing to change what it does, or add a layer for a second set of keys.");
+            col.note(ui, "The base layer is always on. Choose a key on the keyboard to change what it does, or add a layer for a second set of keys.");
             col.note(ui, "A layer is switched on by a key: give any key the job \u{201C}Layer\u{201D}.");
         } else {
             col.heading(ui, "Name");
@@ -821,6 +966,7 @@ impl Wikkey {
             let r = col.row(28.0);
             ui.checkbox(id.with(2), r, "Keys not set here do nothing", &mut profile.layers[layer].block);
             col.note(ui, "Otherwise they fall through to the layer below.");
+            col.break_column();
             col.heading(ui, "On by itself in these apps");
             let mut apps = profile.layers[layer].apps.join(", ");
             if ui.text_field(id.with(3), col.row(30.0), &mut apps, "com.example.app, other*").changed {
@@ -829,9 +975,8 @@ impl Wikkey {
             if !self.front.is_empty() {
                 col.note(ui, &format!("The app in front before Wikkey was {}.", self.front));
             }
-            col.gap(6.0);
             let r = col.row(28.0);
-            if ui.button(id.with(4), rect(r.x, r.y, 130.0, r.h), "Delete this layer", false) {
+            if ui.button(id.with(4), rect(r.x, r.y, 150.0, r.h), "Delete this layer", false) {
                 profile.layers.remove(layer);
                 self.layer = layer - 1;
             }
@@ -839,6 +984,75 @@ impl Wikkey {
         if profile != *self.profile() {
             *self.profile_mut() = profile;
         }
+    }
+
+    /// The layers of the profile; the one shown is marked in brass.
+    fn layers_panel(&mut self, ui: &mut Ui, r: Rect) {
+        let t = ui.theme.clone();
+        let id = Id::new("layers");
+        let profile = self.profile().clone();
+        ui.label(rect(r.x + PAD, r.y + 12.0, r.w - PAD * 2.0, 28.0), "Layers", TITLE, Weight::Medium, t.text, Align::Left);
+        let aw = ui.text_width("Add layer", BODY, Weight::Regular) + 40.0;
+        let add = rect(r.right() - PAD - aw, r.y + 12.0, aw, 28.0);
+        let res = ui.interact(id.with(2), add);
+        ui.fill(add, 7.0, if res.hovered { t.hover } else { t.surface });
+        ui.border(add, 7.0, ui.px(), t.line);
+        ui.icon(Icon::Plus, pt(add.x + 15.0, add.y + add.h / 2.0), 11.0, t.text);
+        ui.label(rect(add.x + 27.0, add.y, aw - 30.0, add.h), "Add layer", BODY, Weight::Regular, t.text, Align::Left);
+        ui.tooltip(id.with(3), add, "Another set of keys, switched on by a key");
+        if res.clicked && profile.layers.len() < 16 {
+            let name = (profile.layers.len()..).map(|n| format!("Layer {n}")).find(|n| profile.layer_index(n).is_none()).unwrap_or_default();
+            self.profile_mut().layers.push(Layer { name, ..Layer::default() });
+            self.layer = profile.layers.len();
+            self.key = None;
+        }
+        let list = rect(r.x + 6.0, r.y + 48.0, r.w - 12.0, r.h - 54.0);
+        let row_h = 36.0;
+        let off = ui.scroll_begin(id.with(4), list, profile.layers.len() as f32 * (row_h + 2.0));
+        for (i, l) in profile.layers.iter().enumerate() {
+            let row = rect(list.x + 4.0, list.y + i as f32 * (row_h + 2.0) - off, list.w - 8.0, row_h);
+            let res = ui.interact(id.with(100 + i as u64), row);
+            let shown = i == self.layer;
+            if shown {
+                ui.fill(row, 8.0, t.surface);
+            } else if res.hovered {
+                ui.fill(row, 8.0, t.hover);
+            }
+            let ink = if shown { t.text } else { t.text2 };
+            ui.icon(Icon::Layers, pt(row.x + 18.0, row.y + row.h / 2.0), 14.0, ink);
+            let weight = if shown { Weight::Medium } else { Weight::Regular };
+            let nw = ui.label(rect(row.x + 38.0, row.y, row.w - 70.0, row.h), &l.name, BODY, weight, ink, Align::Left);
+            if i > 0 && self.snap.layers.get(i).copied().unwrap_or(false) {
+                ui.dot(pt(row.x + 38.0 + nw + 9.0, row.y + row.h / 2.0), 3.0, t.blue);
+            }
+            let c = pt(row.right() - 16.0, row.y + row.h / 2.0);
+            if shown {
+                ui.dot(c, 5.5, t.brass);
+            } else {
+                ui.border(rect(c.x - 5.5, c.y - 5.5, 11.0, 11.0), 5.5, 1.2, t.text3);
+            }
+            ui.tooltip(id.with(300 + i as u64), row, if i == 0 { "The base layer: always on" } else { "Show this layer and its settings" });
+            if res.pressed {
+                self.layer = i;
+                self.key = None;
+            }
+        }
+        ui.scroll_end();
+    }
+
+    // ---- inspector -----------------------------------------------------------------------
+
+    fn inspector(&mut self, ui: &mut Ui, r: Rect) {
+        let view = self.store.prefs.view;
+        let off = ui.scroll_begin(Id::new("inspector-scroll"), r, self.inspector_h);
+        let mut col = Col::new(r.x + EDGE, r.y + EDGE - off, r.w - EDGE * 2.0);
+        let top = col.y;
+        match view {
+            V_SHORTCUTS => self.shortcut_inspector(ui, &mut col),
+            _ => self.combo_inspector(ui, &mut col),
+        }
+        self.inspector_h = col.y - top + EDGE * 2.0;
+        ui.scroll_end();
     }
 
     // ---- shortcuts -----------------------------------------------------------------------

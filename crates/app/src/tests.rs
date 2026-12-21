@@ -9,7 +9,7 @@ use wikkey_ui::ui::KeyPress;
 fn fresh(name: &str) -> (Wikkey, Screen) {
     let home = std::env::temp_dir().join(format!("wikkey-test-{name}-{}", std::process::id()));
     let mut app = Wikkey::new(home, false, false);
-    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1280.0, 820.0, 1.0, false);
+    let mut screen = Screen::new(wikkey_ui::platform::text_system(), 1320.0, 840.0, 1.0, false);
     app.start(&mut screen.host);
     screen.step(&mut app, MAIN, Step::Wait(0.1));
     (app, screen)
@@ -29,10 +29,11 @@ fn a_key_can_be_switched_off_and_put_back_with_undo() {
     let cap = crate::board::key_rect(at, &app.form(), a).expect("the drawing has an A key").center();
     click(&mut app, &mut screen, cap.x, cap.y);
     assert_eq!(app.key, Some(a), "clicking the A cap selects it");
-    // The "What it does" menu, then its second line, "Does nothing".
-    let menu = app.what_it_does.expect("the inspector shows what the key does");
+    // The menu of what the key does, then its second line, "Does nothing".
+    let menu = app.what_it_does.expect("the key panel shows what the key does");
     click(&mut app, &mut screen, menu.x + 20.0, menu.y + menu.h / 2.0);
-    click(&mut app, &mut screen, menu.x + 40.0, menu.bottom() + 4.0 + 4.0 + 26.0 * 1.5);
+    let list = screen.ui.popup_rect().expect("the menu opened");
+    click(&mut app, &mut screen, list.x + 40.0, list.y + 4.0 + 26.0 * 1.5);
     assert_eq!(app.profile().layers[0].keys.get(&a), Some(&Action::None));
     assert!(app.profile().problems().is_empty());
     app.menu(20, &mut screen.host);

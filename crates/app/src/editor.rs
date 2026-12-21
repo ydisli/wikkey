@@ -23,15 +23,64 @@ pub struct Ed<'a> {
     pub profiles: &'a [String],
 }
 
-/// A column that hands out rows from top to bottom.
+/// A column that hands out rows from top to bottom. With a `Flow` it fills a panel in
+/// columns, left to right: a row that would pass the bottom starts the next column, and
+/// the last column grows downwards (the panel then scrolls).
 pub struct Col {
     pub x: f32,
     pub y: f32,
     pub w: f32,
+    pub flow: Option<Flow>,
+    /// Where the action editor puts its menu of kinds, when not in the column itself
+    /// (in the title row of a panel).
+    pub kind_at: Option<Rect>,
+}
+
+#[derive(Copy, Clone)]
+pub struct Flow {
+    pub top: f32,
+    pub bottom: f32,
+    pub gap: f32,
+    pub column: usize,
+    pub columns: usize,
+    /// The lowest point any column reached.
+    pub deepest: f32,
 }
 
 impl Col {
+    pub fn new(x: f32, y: f32, w: f32) -> Col {
+        Col { x, y, w, flow: None, kind_at: None }
+    }
+    /// A column that flows into `columns` columns of width `w` between `top` and `bottom`.
+    pub fn flowing(x: f32, top: f32, bottom: f32, w: f32, gap: f32, columns: usize) -> Col {
+        Col { x, y: top, w, flow: Some(Flow { top, bottom, gap, column: 0, columns: columns.max(1), deepest: top }), kind_at: None }
+    }
+    /// Makes room for something `h` tall: in a flowing column, starts the next column if it
+    /// would not fit in this one.
+    pub fn fit(&mut self, h: f32) {
+        if let Some(f) = &mut self.flow {
+            if self.y + h > f.bottom && self.y > f.top + 0.5 && f.column + 1 < f.columns {
+                f.deepest = f.deepest.max(self.y);
+                self.x += self.w + f.gap;
+                self.y = f.top;
+                f.column += 1;
+            }
+        }
+    }
+    /// In a flowing column, starts the next column unless this one is still empty.
+    pub fn break_column(&mut self) {
+        if let Some(f) = self.flow {
+            if self.y > f.top + 0.5 && f.column + 1 < f.columns {
+                self.fit(f.bottom - f.top + 1.0);
+            }
+        }
+    }
+    /// How far down the content reaches, whichever column went lowest.
+    pub fn deepest(&self) -> f32 {
+        self.flow.map(|f| f.deepest.max(self.y)).unwrap_or(self.y)
+    }
     pub fn row(&mut self, h: f32) -> Rect {
+        self.fit(h);
         let r = rect(self.x, self.y, self.w, h);
         self.y += h + 8.0;
         r
@@ -41,7 +90,10 @@ impl Col {
     }
     /// A small grey title over a group of controls, with a little air above it.
     pub fn heading(&mut self, ui: &mut Ui, text: &str) {
-        self.y += 6.0;
+        // Kept with at least one row under it.
+        self.fit(28.0 + 30.0);
+        let compact = self.flow.is_some_and(|f| self.y <= f.top + 0.5);
+        self.y += if compact { 0.0 } else { 6.0 };
         let c = ui.theme.text2;
         let r = rect(self.x, self.y, self.w, 18.0);
         ui.label(r, text, SMALL, Weight::Regular, c, Align::Left);
@@ -49,12 +101,44 @@ impl Col {
     }
     pub fn note(&mut self, ui: &mut Ui, text: &str) {
         let c = ui.theme.text3;
+        self.fit(text_height(ui, text, SMALL, self.w));
         let h = ui.paragraph(rect(self.x, self.y, self.w, 100.0), text, SMALL, c);
         self.y += h + 8.0;
     }
     fn indented(&self, by: f32) -> Col {
-        Col { x: self.x + by, y: self.y, w: self.w - by }
+        Col { x: self.x + by, y: self.y, w: self.w - by, flow: self.flow, kind_at: None }
     }
+    /// Takes back an indented column after its rows were handed out, with the rule that
+    /// marks the indent drawn down its side (in the column it ended in).
+    fn rejoin(&mut self, ui: &mut Ui, inner: Col, by: f32, top: f32) {
+        let moved = inner.flow.map(|f| f.column) != self.flow.map(|f| f.column);
+        let top = if moved { inner.flow.map(|f| f.top).unwrap_or(top) } else { top };
+        let c = ui.theme.line;
+        ui.vrule(inner.x - by + 2.0, top, inner.y - top - 8.0, c);
+        self.x = inner.x - by;
+        self.y = inner.y + 2.0;
+        self.flow = inner.flow;
+    }
+}
+
+/// The height `Ui::paragraph` will take for the text.
+fn text_height(ui: &Ui, text: &str, size: f32, w: f32) -> f32 {
+    let line_h = (size * 1.45).round();
+    let mut lines = 0;
+    for para in text.split('\n') {
+        lines += 1;
+        let mut line = String::new();
+        for word in para.split(' ') {
+            let trial = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if !line.is_empty() && ui.text_width(&trial, size, Weight::Regular) > w {
+                lines += 1;
+                line = word.to_string();
+            } else {
+                line = trial;
+            }
+        }
+    }
+    lines as f32 * line_h
 }
 
 pub use crate::board::{small_cap, small_cap_width};
@@ -322,12 +406,16 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
     let labels: Vec<String> = offered.iter().map(|k| ALL_KINDS[*k].0.to_string()).collect();
     let kind = kind_of(action);
     let mut choice = offered.iter().position(|k| *k == kind).unwrap_or(0);
-    if ui.dropdown(id.with(1), col.row(28.0), &labels, &mut choice) {
+    let in_title = !nested && col.kind_at.is_some();
+    let menu = if nested { None } else { col.kind_at.take() }.unwrap_or_else(|| col.row(28.0));
+    if ui.dropdown(id.with(1), menu, &labels, &mut choice) {
         *action = make(offered[choice], action, home, ed);
         changed = true;
     }
     let kind = kind_of(action);
-    if !nested {
+    if in_title {
+        ui.tooltip(id.with(90), menu, ALL_KINDS[kind].1);
+    } else if !nested {
         col.note(ui, ALL_KINDS[kind].1);
     }
     match action {
@@ -339,12 +427,13 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
         }
         Action::TapHold { tap, hold, ms } => {
             for (i, (title, half)) in [("When tapped", tap), ("When held", hold)].into_iter().enumerate() {
+                // In a panel of columns each half has a column of its own.
+                col.break_column();
                 col.heading(ui, title);
                 let mut inner = col.indented(10.0);
                 let top = inner.y;
                 changed |= action_editor(ui, pick, ed, id.with(100 + i as u64), &mut inner, half, home, true);
-                ui.vrule(col.x + 2.0, top, inner.y - top - 8.0, t.line);
-                col.y = inner.y + 2.0;
+                col.rejoin(ui, inner, 10.0, top);
             }
             let r = col.row(28.0);
             let mut own = ms.is_some();
@@ -360,6 +449,8 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
             let mut remove = None;
             let count = list.len();
             for (i, item) in list.iter_mut().enumerate() {
+                col.break_column();
+                col.fit(22.0 + 74.0);
                 let head = rect(col.x, col.y, col.w, 18.0);
                 let title = if i == 0 { "One tap".to_string() } else { format!("{} taps", i + 1) };
                 ui.label(head, &title, SMALL, Weight::Regular, t.text2, Align::Left);
@@ -373,18 +464,17 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
                 let mut inner = col.indented(10.0);
                 let top = inner.y;
                 changed |= action_editor(ui, pick, ed, id.with(200 + i as u64 * 7), &mut inner, item, home, true);
-                ui.vrule(col.x + 2.0, top, inner.y - top - 8.0, t.line);
-                col.y = inner.y + 2.0;
+                col.rejoin(ui, inner, 10.0, top);
             }
             if let Some(i) = remove {
                 list.remove(i);
                 changed = true;
             }
-            if list.len() < 5 && ui.button(id.with(6), rect(col.x, col.y, 110.0, 26.0), "Add a tap", false) {
+            let r = col.row(26.0);
+            if list.len() < 5 && ui.button(id.with(6), rect(r.x, r.y, 110.0, 26.0), "Add a tap", false) {
                 list.push(Action::Key(Key::ESCAPE));
                 changed = true;
             }
-            col.y += 34.0;
         }
         Action::LayerHold(_) | Action::LayerToggle(_) | Action::LayerOneShot(_) | Action::LayerSwitch(_) => {
             let (mut mode, name) = match action {
@@ -400,7 +490,7 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
             let names: Vec<String> = ed.layers.iter().skip(first).cloned().collect();
             let mut name = name;
             if names.is_empty() {
-                col.note(ui, "This profile has only its base layer. Add a layer with the + next to the layer names.");
+                col.note(ui, "This profile has only its base layer. Add one under Layers.");
             } else {
                 let mut index = names.iter().position(|n| n.eq_ignore_ascii_case(&name)).unwrap_or(usize::MAX);
                 if index == usize::MAX {
@@ -476,6 +566,8 @@ fn macro_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Col, st
     let mut raise = None;
     for (i, step) in steps.iter_mut().enumerate() {
         let sid = id.with(50 + i as u64 * 11);
+        // A step's two rows stay together.
+        col.fit(28.0 + 8.0 + 30.0);
         let r = col.row(28.0);
         ui.label(rect(r.x, r.y, 18.0, r.h), &format!("{}", i + 1), SMALL, Weight::Regular, t.text3, Align::Left);
         let mut kind = match step {
@@ -523,11 +615,11 @@ fn macro_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Col, st
         steps.swap(i, i - 1);
         changed = true;
     }
-    if steps.len() < 64 && ui.button(id.with(8), rect(col.x, col.y, 110.0, 26.0), "Add a step", false) {
+    let r = col.row(26.0);
+    if steps.len() < 64 && ui.button(id.with(8), rect(r.x, r.y, 110.0, 26.0), "Add a step", false) {
         steps.push(Step::Tap(Chord { mods: Mods(0), key: Key::A }));
         changed = true;
     }
-    col.y += 34.0;
     changed
 }
 

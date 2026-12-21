@@ -86,6 +86,13 @@ pub struct Wikkey {
     pub(crate) board_unit: f32,
     /// Where the key inspector last drew its "What it does" menu.
     pub(crate) what_it_does: Option<wikkey_ui::Rect>,
+    /// How far the strip of profiles is scrolled, the profile it last scrolled into view,
+    /// and the profile its pop-up menu is for.
+    pub(crate) strip_off: f32,
+    pub(crate) strip_sel: usize,
+    pub(crate) strip_menu: usize,
+    /// The height of the content of the key behaviour panel, for its scrolling.
+    pub(crate) deck_h: f32,
 }
 
 impl Wikkey {
@@ -130,6 +137,10 @@ impl Wikkey {
             board_at: None,
             board_unit: 48.0,
             what_it_does: None,
+            strip_off: 0.0,
+            strip_sel: usize::MAX,
+            strip_menu: 0,
+            deck_h: 0.0,
         };
         app.store.prefs.active = app.profile().name.clone();
         app.read_layout();
@@ -328,8 +339,8 @@ impl Wikkey {
         let onscreen = MenuItem::new("On-screen Keyboard", M_ONSCREEN).checked(p.onscreen);
         let mut view: Vec<MenuItem> = VIEWS.iter().enumerate().map(|(i, v)| MenuItem::new(v, M_VIEW + i as u32).key(&format!("{}", i + 1), cmd).checked(p.view == i)).collect();
         view.push(MenuItem::separator());
-        view.push(MenuItem::new(if p.sidebar { "Hide Sidebar" } else { "Show Sidebar" }, M_SIDEBAR).key("s", cmd | Mods::CTRL));
-        view.push(MenuItem::new(if p.inspector { "Hide Inspector" } else { "Show Inspector" }, M_INSPECTOR).key("0", cmd | Mods::ALT));
+        view.push(MenuItem::new(if p.sidebar { "Hide Profile Strip" } else { "Show Profile Strip" }, M_SIDEBAR).key("s", cmd | Mods::CTRL));
+        view.push(MenuItem::new(if p.inspector { "Hide Key Panel" } else { "Show Key Panel" }, M_INSPECTOR).key("0", cmd | Mods::ALT));
         view.push(MenuItem::new(if p.bottom { "Hide Notes" } else { "Show Notes" }, M_BOTTOM).key("y", cmd | Mods::SHIFT));
         view.push(MenuItem::separator());
         view.push(onscreen.clone().key("k", cmd));
@@ -414,7 +425,7 @@ pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
 
 impl App for Wikkey {
     fn start(&mut self, host: &mut Host) {
-        let main = WindowDesc { title: "Wikkey".into(), width: 1280.0, height: 820.0, min_width: 980.0, min_height: 600.0, panel: false, autosave: "WikkeyMain".into() };
+        let main = WindowDesc { title: "Wikkey".into(), width: 1320.0, height: 840.0, min_width: 1040.0, min_height: 680.0, panel: false, autosave: "WikkeyMain".into() };
         let panel = WindowDesc { title: "Keyboard".into(), width: 760.0, height: 270.0, min_width: 420.0, min_height: 150.0, panel: true, autosave: "WikkeyKeyboard".into() };
         host.open_window(MAIN, main);
         host.open_window(ONSCREEN, panel);

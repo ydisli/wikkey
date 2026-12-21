@@ -81,13 +81,28 @@ pub struct CapSet {
     pub plate: Color,
     /// The ring round a selected key, drawn on the plate.
     pub ring: Color,
+    /// A metal case: brushed, lighter at the top and darker towards the front.
+    pub metal: bool,
 }
 
 const fn ink(top: u32, skirt: u32, text: u32, text2: u32) -> CapInk {
     CapInk { top: rgb(top), skirt: rgb(skirt), text: rgb(text), text2: rgb(text2) }
 }
 
-pub const SETS: [CapSet; 5] = [
+/// The outline round a selected key: brass, in every set.
+const BRASS: Color = rgb(0xD8A441);
+
+pub const SETS: [CapSet; 6] = [
+    CapSet {
+        id: "night",
+        name: "Night and aluminium",
+        alpha: ink(0x1D1E20, 0x0D0E0F, 0xF4F2EC, 0xBDBAB2),
+        modifier: ink(0x232426, 0x111213, 0xF4F2EC, 0xBDBAB2),
+        case: rgb(0x5E5C59),
+        plate: rgb(0x0B0B0C),
+        ring: BRASS,
+        metal: true,
+    },
     CapSet {
         id: "bone",
         name: "Bone and slate",
@@ -95,7 +110,8 @@ pub const SETS: [CapSet; 5] = [
         modifier: ink(0xB9B6AB, 0x918E83, 0x1A1917, 0x47453F),
         case: rgb(0x2E2F31),
         plate: rgb(0x1C1D1F),
-        ring: rgb(0xF4F0E6),
+        ring: BRASS,
+        metal: false,
     },
     CapSet {
         id: "graphite",
@@ -104,7 +120,8 @@ pub const SETS: [CapSet; 5] = [
         modifier: ink(0x2B2C2E, 0x1C1D1E, 0xF1EEE6, 0xABA8A0),
         case: rgb(0x161718),
         plate: rgb(0x0C0C0D),
-        ring: rgb(0xE6E2D8),
+        ring: BRASS,
+        metal: false,
     },
     CapSet {
         id: "porcelain",
@@ -113,7 +130,8 @@ pub const SETS: [CapSet; 5] = [
         modifier: ink(0xD6D6D2, 0xAEAEA9, 0x232427, 0x55565A),
         case: rgb(0xC6C8CA),
         plate: rgb(0x6C6F73),
-        ring: rgb(0x26272A),
+        ring: BRASS,
+        metal: false,
     },
     CapSet {
         id: "olive",
@@ -122,7 +140,8 @@ pub const SETS: [CapSet; 5] = [
         modifier: ink(0x485040, 0x333A2D, 0xF3F0E6, 0xCDCFC0),
         case: rgb(0x33362F),
         plate: rgb(0x1E201B),
-        ring: rgb(0xF2EEE2),
+        ring: BRASS,
+        metal: false,
     },
     CapSet {
         id: "indigo",
@@ -131,7 +150,8 @@ pub const SETS: [CapSet; 5] = [
         modifier: ink(0x2C4064, 0x1D2B46, 0xF3F1EB, 0xB9C1D1),
         case: rgb(0x20242C),
         plate: rgb(0x111318),
-        ring: rgb(0xF2EFE8),
+        ring: BRASS,
+        metal: false,
     },
 ];
 
@@ -294,9 +314,14 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
         ui.legend(rect(inner.x, inner.y, w, size * 1.4), &look.corner, size, text2, Align::Left);
         ui.pop_clip();
     }
+    let before = ui.legend_weight;
+    if set.metal {
+        ui.legend_weight = 1.3;
+    }
     let single = look.main.chars().count() <= 1;
-    let mut size = if single { unit * 0.27 } else { unit * 0.19 };
-    size = size.clamp(5.0, 24.0);
+    // Large, bright legends: they are what the keyboard is read by.
+    let mut size = if single { unit * 0.31 } else { unit * 0.205 };
+    size = size.clamp(5.0, 28.0);
     // Shrink long legends until they fit the cap.
     let mut w = ui.legend_width(&look.main, size);
     if w > inner.w && w > 0.0 {
@@ -328,6 +353,7 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
         ui.legend(line, &look.sub, s, text2, Align::Center);
     }
     ui.pop_clip();
+    ui.legend_weight = before;
     if let Some(mark) = look.mark {
         let d = (unit * 0.05).clamp(1.8, 3.6);
         let mark = if look.faint { set.plate.mix(mark, 0.6) } else { mark };
@@ -356,7 +382,12 @@ pub fn small_cap(ui: &mut Ui, r: Rect, legend: &str, modifier: bool) {
     if w > face.w - 4.0 && w > 0.0 {
         size *= (face.w - 4.0) / w;
     }
+    let before = ui.legend_weight;
+    if set().metal {
+        ui.legend_weight = 1.25;
+    }
     ui.legend(face, legend, size.max(4.0), ink.text, Align::Center);
+    ui.legend_weight = before;
 }
 
 /// The width a small cap needs for its legend.
@@ -440,14 +471,14 @@ fn draw_case(ui: &mut Ui, p: Placement, form: &Form, frame: Frame, area: Rect) {
         ui.shadow(case.offset(0.0, u * fall * 0.27).inset_xy(u * 0.05, 0.0), rad, u * fall, BLACK.alpha(strength), Some(case.inset(rad * 0.3 + px)));
         if ui.theme.dark {
             // On a dark desk the rim of the case catches the light, so its outline reads.
-            ui.fill(case.inset(-px), rad + px, set.case.mix(WHITE, 0.16));
+            ui.fill(case.inset(-px), rad + px, set.case.mix(WHITE, if set.metal { 0.26 } else { 0.16 }));
         }
         // The front lip, and the lit rim along the top: only the bands that show.
         ui.push_clip(rect(case.x, case.bottom() - lip - rad - px, case.w, lip + rad + px));
-        ui.fill(case, rad, set.case.mix(BLACK, 0.38));
+        ui.fill(case, rad, set.case.mix(BLACK, if set.metal { 0.56 } else { 0.38 }));
         ui.pop_clip();
         ui.push_clip(rect(case.x, case.y, case.w, rad + px * 2.0));
-        ui.fill(rect(case.x, case.y, case.w, case.h - lip), rad, set.case.mix(WHITE, 0.2));
+        ui.fill(rect(case.x, case.y, case.w, case.h - lip), rad, set.case.mix(WHITE, if set.metal { 0.45 } else { 0.2 }));
         ui.pop_clip();
     }
     let body = rect(case.x, case.y + if frame != Frame::Fill { px } else { 0.0 }, case.w, case.h - lip - if frame != Frame::Fill { px } else { 0.0 });
@@ -463,11 +494,13 @@ fn draw_case(ui: &mut Ui, p: Placement, form: &Form, frame: Frame, area: Rect) {
         rect(inner.right(), inner.y, case.right() - inner.right(), inner.h),
     ] {
         ui.push_clip(band);
-        ui.fill_blend(body, rad, set.case.mix(WHITE, 0.05), set.case.mix(BLACK, 0.05), body.y, body.bottom());
+        // Metal is brushed: much lighter under the top bevel than at the front.
+        let (hi, lo) = if set.metal { (0.24, 0.36) } else { (0.05, 0.05) };
+        ui.fill_blend(body, rad, set.case.mix(WHITE, hi), set.case.mix(BLACK, lo), body.y, body.bottom());
         ui.pop_clip();
     }
     ui.push_clip(rect(well.x, well.bottom() - wr - px * 2.0, well.w, wr + px * 2.0));
-    ui.fill(well, wr, set.case.mix(WHITE, 0.09));
+    ui.fill(well, wr, set.case.mix(WHITE, if set.metal { 0.14 } else { 0.09 }));
     ui.pop_clip();
     ui.push_clip(rect(well.x, well.y, well.w, wr + px * 3.0));
     ui.fill(rect(well.x, well.y, well.w, well.h - px), wr, set.plate.mix(BLACK, 0.4));
