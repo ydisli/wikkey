@@ -57,6 +57,9 @@ extern "C" {
     fn CFDataGetBytePtr(data: Ref) -> *const u8;
     fn CFDictionaryCreate(alloc: Ref, keys: *const Ref, values: *const Ref, count: isize, key_callbacks: *const c_void, value_callbacks: *const c_void) -> Ref;
     fn CFStringGetCString(string: Ref, buffer: *mut c_char, size: isize, encoding: u32) -> bool;
+    fn CFStringCreateWithBytes(alloc: Ref, bytes: *const u8, len: isize, encoding: u32, external: bool) -> Ref;
+    fn CFArrayGetCount(array: Ref) -> isize;
+    fn CFArrayGetValueAtIndex(array: Ref, index: isize) -> Ref;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -91,6 +94,10 @@ extern "C" {
 extern "C" {
     static kTISPropertyUnicodeKeyLayoutData: Ref;
     static kTISPropertyLocalizedName: Ref;
+    static kTISPropertyInputSourceID: Ref;
+    static kTISPropertyInputSourceType: Ref;
+    static kTISTypeKeyboardLayout: Ref;
+    fn TISCreateInputSourceList(properties: Ref, include_all_installed: bool) -> Ref;
     fn IsSecureEventInputEnabled() -> bool;
     fn TISCopyCurrentKeyboardLayoutInputSource() -> Ref;
     fn TISGetInputSourceProperty(source: Ref, key: Ref) -> Ref;
@@ -1140,6 +1147,90 @@ pub fn layout_name() -> String {
     }
 }
 
+unsafe fn cf_text(string: Ref) -> String {
+    let mut buffer = [0 as c_char; 512];
+    if !string.is_null() && CFStringGetCString(string, buffer.as_mut_ptr(), buffer.len() as isize, 0x0800_0100) {
+        CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// The keyboard layouts installed with macOS, whether switched on or not, as (id, name),
+/// sorted by name.
+pub fn layouts() -> Vec<(String, String)> {
+    let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut found = Vec::new();
+    unsafe {
+        let keys = [kTISPropertyInputSourceType];
+        let values = [kTISTypeKeyboardLayout];
+        let filter = CFDictionaryCreate(null(), keys.as_ptr(), values.as_ptr(), 1, &kCFTypeDictionaryKeyCallBacks as *const c_void, &kCFTypeDictionaryValueCallBacks as *const c_void);
+        let list = TISCreateInputSourceList(filter, true);
+        CFRelease(filter);
+        if list.is_null() {
+            return found;
+        }
+        for i in 0..CFArrayGetCount(list) {
+            let source = CFArrayGetValueAtIndex(list, i);
+            let id = cf_text(TISGetInputSourceProperty(source, kTISPropertyInputSourceID));
+            let name = cf_text(TISGetInputSourceProperty(source, kTISPropertyLocalizedName));
+            if !id.is_empty() && !name.is_empty() && !TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData).is_null() {
+                found.push((id, name));
+            }
+        }
+        CFRelease(list);
+    }
+    found.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    found.dedup_by(|a, b| a.1 == b.1);
+    found
+}
+
+/// What each key types in the layout with this id, alone and with Shift. Dead keys give
+/// their accent. Keys the layout leaves empty are left out.
+pub fn layout_letters(id: &str, keys: &[Key]) -> Vec<(Key, String, Option<String>)> {
+    let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    unsafe {
+        let wanted = CFStringCreateWithBytes(null(), id.as_ptr(), id.len() as isize, 0x0800_0100, false);
+        if wanted.is_null() {
+            return out;
+        }
+        let keys_ = [kTISPropertyInputSourceID];
+        let values = [wanted];
+        let filter = CFDictionaryCreate(null(), keys_.as_ptr(), values.as_ptr(), 1, &kCFTypeDictionaryKeyCallBacks as *const c_void, &kCFTypeDictionaryValueCallBacks as *const c_void);
+        let list = TISCreateInputSourceList(filter, true);
+        CFRelease(filter);
+        CFRelease(wanted);
+        if list.is_null() {
+            return out;
+        }
+        if CFArrayGetCount(list) > 0 {
+            let data = TISGetInputSourceProperty(CFArrayGetValueAtIndex(list, 0), kTISPropertyUnicodeKeyLayoutData);
+            if !data.is_null() {
+                let layout = CFDataGetBytePtr(data);
+                let typed = |code: u16, modifiers: u32| -> Option<String> {
+                    let mut dead = 0u32;
+                    let mut length = 0usize;
+                    let mut buf = [0u16; 8];
+                    // Action 0 is "key down", option 1 is "no dead keys".
+                    let status = UCKeyTranslate(layout, code, 0, modifiers, LMGetKbdType() as u32, 1, &mut dead, buf.len(), &mut length, buf.as_mut_ptr());
+                    let text = String::from_utf16_lossy(&buf[..length.min(buf.len())]);
+                    (status == 0 && length > 0 && !text.chars().any(|c| c.is_control()) && !text.trim().is_empty()).then_some(text)
+                };
+                for key in keys {
+                    let Some(code) = mac_code(*key) else { continue };
+                    if let Some(plain) = typed(code, 0) {
+                        let shifted = typed(code, 2).filter(|s| *s != plain);
+                        out.push((*key, plain, shifted));
+                    }
+                }
+            }
+        }
+        CFRelease(list);
+    }
+    out
+}
+
 /// The shape of the keyboard in use: "ansi", "iso" or "jis".
 pub fn hardware_form() -> Option<&'static str> {
     let kind = unsafe { KBGetLayoutType(LMGetKbdType() as i16) };
@@ -1154,6 +1245,17 @@ pub fn hardware_form() -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_installed_layout_can_be_read() {
+        let all = layouts();
+        assert!(all.len() > 20, "macOS ships many layouts, found {}", all.len());
+        let greek = all.iter().find(|(id, _)| id == "com.apple.keylayout.Greek").expect("the Greek layout is installed with macOS");
+        let letters = layout_letters(&greek.0, &[Key::A, Key::from_name("1").unwrap()]);
+        let a = letters.iter().find(|l| l.0 == Key::A).expect("Greek has a letter on A");
+        assert_eq!(a.1, "\u{3B1}");
+        assert_eq!(a.2.as_deref(), Some("\u{391}"));
+    }
 
     #[test]
     fn user_mapping_text_round_trips() {

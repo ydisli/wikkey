@@ -23,5 +23,10 @@ First version.
 - Keys drawn flat, in Wikkey's own lettering; a changed key is printed in the ink of
   what it now does (another key, a shortcut, text, tap and hold, a layer), with a
   colour key under the keyboard. Four keycap colourways to choose from.
+- Fill a layer with a language: every letter, digit and symbol key types what it types
+  in any keyboard layout macOS ships (on Windows, the layouts added to the system),
+  whatever layout is in use. The keys show the letters they type.
+- Layers are edited in their tabs: rename, duplicate, move and delete; the layer panel
+  lists the keys that switch a layer on and adds one.
 - The Keys view starts with a few one-click changes, and the key panel says in words
   what the chosen key does.

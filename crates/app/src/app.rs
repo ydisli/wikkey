@@ -100,6 +100,10 @@ pub struct Wikkey {
     pub(crate) layer_menu: usize,
     /// When macOS was last asked for the permission.
     pub(crate) asked_at: Option<f64>,
+    /// The keyboard layouts the system has, read when the language list is first opened,
+    /// and what is typed in its search box.
+    pub(crate) layout_list: Vec<(String, String)>,
+    pub(crate) lang_search: String,
 }
 
 impl Wikkey {
@@ -152,6 +156,8 @@ impl Wikkey {
             switch_how: 0,
             layer_menu: 0,
             asked_at: None,
+            layout_list: Vec::new(),
+            lang_search: String::new(),
         };
         app.store.prefs.active = app.profile().name.clone();
         app.read_layout();
@@ -409,6 +415,26 @@ impl Wikkey {
 }
 
 /// Renames a layer everywhere it is mentioned.
+/// Fills a layer with a language: every letter, digit and symbol key types what it types
+/// in the system layout with this id, the Shift half too. A layer with a made-up name
+/// ("Layer 2") is named after the language. Returns how many keys were set.
+pub(crate) fn fill_layer(p: &mut Profile, layer: usize, layout_id: &str, lang: &str) -> usize {
+    let keys: Vec<Key> = wikkey_core::key::KEYS
+        .iter()
+        .filter(|i| matches!(i.group, wikkey_core::Group::Letter | wikkey_core::Group::Digit | wikkey_core::Group::Symbol | wikkey_core::Group::Intl))
+        .map(|i| i.key)
+        .collect();
+    let letters = wikkey_hook::layout_letters(layout_id, &keys);
+    let n = letters.len();
+    for (k, plain, shift) in letters {
+        p.layers[layer].keys.insert(k, Action::Text { plain, shift });
+    }
+    if p.layers[layer].name.starts_with("Layer ") && p.layer_index(lang).is_none() {
+        rename_layer(p, layer, lang);
+    }
+    n
+}
+
 /// Whether an action switches on the layer of that name, itself or in one of its halves.
 pub(crate) fn refers_to_layer(a: &Action, name: &str) -> bool {
     match a {

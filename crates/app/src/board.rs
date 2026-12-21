@@ -494,6 +494,9 @@ impl LookContext<'_> {
                 // it is changed and the key panel says how.
                 look.main = match other {
                     Action::Key(_) | Action::Chord(_) => self.short(other),
+                    // A key that types a letter of another language shows that letter,
+                    // as its capital where Shift gives one.
+                    Action::Text { plain, shift } if plain.chars().count() <= 2 => shift.clone().filter(|s| s.chars().count() <= 2).unwrap_or_else(|| plain.clone()),
                     _ => printed,
                 };
                 look.ink = ink_for(other);

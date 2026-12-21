@@ -14,12 +14,12 @@ use wikkey_core::{Command, Engine, Key, KeyEvent, Mods, Output, Profile};
 #[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
 mod mac;
 #[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
-pub use mac::{hardware_form, layout_name, legend, probe, Hook};
+pub use mac::{hardware_form, layout_letters, layout_name, layouts, legend, probe, Hook};
 
 #[cfg(any(windows, wikkey_check_windows))]
 mod win;
 #[cfg(any(windows, wikkey_check_windows))]
-pub use win::{hardware_form, layout_name, legend, probe, Hook};
+pub use win::{hardware_form, layout_letters, layout_name, layouts, legend, probe, Hook};
 
 /// What to do with the event that came in.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

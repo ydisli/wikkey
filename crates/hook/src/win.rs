@@ -113,6 +113,7 @@ extern "system" {
     fn GetForegroundWindow() -> Handle;
     fn GetWindowThreadProcessId(hwnd: Handle, process: *mut u32) -> u32;
     fn GetKeyboardLayout(thread: u32) -> Handle;
+    fn GetKeyboardLayoutList(count: i32, list: *mut Handle) -> i32;
     fn GetKeyboardType(kind: i32) -> i32;
     fn MapVirtualKeyExW(code: u32, kind: u32, layout: Handle) -> u32;
     fn ToUnicodeEx(vk: u32, scan: u32, state: *const u8, out: *mut u16, len: i32, flags: u32, layout: Handle) -> i32;
@@ -1022,12 +1023,15 @@ unsafe fn front_layout() -> Handle {
 
 /// The character the current system layout types for a key. `alt` is AltGr.
 pub fn legend(key: Key, shift: bool, alt: bool) -> Option<String> {
+    unsafe { legend_in(front_layout(), key, shift, alt) }
+}
+
+unsafe fn legend_in(layout: Handle, key: Key, shift: bool, alt: bool) -> Option<String> {
     let scan = key.info()?.win;
     if scan == 0 {
         return None;
     }
-    unsafe {
-        let layout = front_layout();
+    {
         // 3 = scan code to virtual key, telling left keys from right ones.
         let vk = MapVirtualKeyExW(scan as u32, 3, layout);
         if vk == 0 {
@@ -1119,8 +1123,43 @@ unsafe fn variant_text(id: &str) -> Option<String> {
 /// The name of the system's current keyboard layout, such as "Turkish Q": the layout's
 /// name from the registry, or else the name of its language.
 pub fn layout_name() -> String {
+    unsafe { name_of(front_layout() as usize) }
+}
+
+/// The keyboard layouts the person has added to Windows, as (id, name). Windows lists
+/// only those; loading others would add them to the person's list, which Wikkey does not do.
+pub fn layouts() -> Vec<(String, String)> {
     unsafe {
-        let layout = front_layout() as usize;
+        let n = GetKeyboardLayoutList(0, null_mut());
+        if n <= 0 {
+            return Vec::new();
+        }
+        let mut list: Vec<Handle> = vec![null_mut(); n as usize];
+        let got = GetKeyboardLayoutList(n, list.as_mut_ptr());
+        let mut found: Vec<(String, String)> = list.iter().take(got.max(0) as usize).map(|h| (format!("{:x}", *h as usize), name_of(*h as usize))).filter(|(_, name)| !name.is_empty()).collect();
+        found.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        found
+    }
+}
+
+/// What each key types in the layout with this id, alone and with Shift.
+pub fn layout_letters(id: &str, keys: &[Key]) -> Vec<(Key, String, Option<String>)> {
+    let Ok(raw) = usize::from_str_radix(id, 16) else { return Vec::new() };
+    let layout = raw as Handle;
+    let mut out = Vec::new();
+    for key in keys {
+        unsafe {
+            if let Some(plain) = legend_in(layout, *key, false, false) {
+                let shifted = legend_in(layout, *key, true, false).filter(|s| *s != plain);
+                out.push((*key, plain, shifted));
+            }
+        }
+    }
+    out
+}
+
+unsafe fn name_of(layout: usize) -> String {
+    {
         let named = match layout_key(layout) {
             LayoutKey::Named(name) => registry_text(LOCAL_MACHINE as Handle, &format!("{LAYOUTS}\\{name}"), "Layout Text"),
             LayoutKey::Variant(id) => variant_text(&id),

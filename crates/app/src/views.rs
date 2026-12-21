@@ -1,7 +1,7 @@
 //! The main window: the top bar, the strip of profiles, the keyboard with the deck of
 //! panels under it, the lists and the inspector.
 
-use crate::app::{delete_layer, duplicate_layer, refers_to_layer, rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
+use crate::app::{delete_layer, duplicate_layer, fill_layer, refers_to_layer, rename_layer, Wikkey, MAIN, VIEWS, V_COMBOS, V_KEYS, V_OPTIONS, V_SHORTCUTS};
 use crate::board::{case_rect, case_size, draw_form, draw_miniature, effective, lone_cap, place, Frame, Look, LookContext, Placement, CASE_PAD};
 use wikkey_ui::Color;
 use wikkey_core::layout::{Cap, Form};
@@ -1150,6 +1150,64 @@ impl Wikkey {
         if res.changed && !edit.trim().is_empty() && !taken {
             rename_layer(&mut profile, layer, edit.trim());
         }
+
+        // A whole language at once: every letter, digit and symbol key types what it
+        // types in that layout, whatever layout the system is set to.
+        col.y += 6.0;
+        col.heading(ui, "Fill with a language");
+        let r = col.row(30.0);
+        let lid = id.with(20);
+        let res = ui.interact(lid, r);
+        let open = ui.popup_is_open(lid);
+        ui.fill(r, 6.0, if res.hovered || open { t.hover } else { t.surface });
+        ui.border(r, 6.0, ui.px(), t.line);
+        ui.icon(Icon::Keyboard, pt(r.x + 16.0, r.y + r.h / 2.0), 13.0, t.text2);
+        ui.label(rect(r.x + 32.0, r.y, r.w - 56.0, r.h), "Choose a keyboard layout\u{2026}", BODY, Weight::Regular, t.text, Align::Left);
+        ui.icon(Icon::ChevronDown, pt(r.right() - 14.0, r.y + r.h / 2.0), 10.0, t.text2);
+        if res.clicked {
+            if self.layout_list.is_empty() && self.live {
+                self.layout_list = wikkey_hook::layouts();
+            }
+            self.lang_search.clear();
+            let h = 380.0f32.min(ui.height - r.bottom() - 16.0).max(200.0);
+            ui.open_popup(lid, rect(r.x, r.bottom() + 4.0, r.w, h));
+            ui.set_focus(lid.with(1));
+        }
+        let mut chosen: Option<(String, String)> = None;
+        if let Some(p) = ui.begin_popup(lid) {
+            ui.text_field(lid.with(1), rect(p.x + 8.0, p.y + 8.0, p.w - 16.0, 30.0), &mut self.lang_search, "Search, such as Greek or Arabic");
+            let needle = self.lang_search.trim().to_lowercase();
+            let shown: Vec<(String, String)> = self.layout_list.iter().filter(|(_, n)| needle.is_empty() || n.to_lowercase().contains(&needle)).cloned().collect();
+            let list = rect(p.x, p.y + 46.0, p.w, p.h - 46.0);
+            if shown.is_empty() {
+                let words = if self.layout_list.is_empty() { "The layouts are read from the system while Wikkey runs." } else { "No layout by that name." };
+                ui.label(rect(list.x + 14.0, list.y, list.w - 28.0, 30.0), words, SMALL, Weight::Regular, t.text2, Align::Left);
+            }
+            let row = 28.0;
+            let off = ui.scroll_begin(lid.with(2), list, shown.len() as f32 * row + 8.0);
+            for (i, (lid_, name)) in shown.iter().enumerate() {
+                let item = rect(list.x + 4.0, list.y + i as f32 * row - off, list.w - 8.0, row);
+                if item.bottom() < list.y || item.y > list.bottom() {
+                    continue;
+                }
+                let ir = ui.interact(lid.with(100 + i as u64), item);
+                if ir.hovered {
+                    ui.fill(item, 5.0, t.hover);
+                }
+                ui.label(item.inset_xy(10.0, 0.0), name, BODY, Weight::Regular, t.text, Align::Left);
+                if ir.clicked {
+                    chosen = Some((lid_.clone(), name.clone()));
+                }
+            }
+            ui.scroll_end();
+            ui.end_popup();
+        }
+        if let Some((layout_id, lang)) = chosen {
+            ui.close_popup();
+            let n = fill_layer(&mut profile, layer, &layout_id, &lang);
+            self.notice = Some((format!("{n} keys on this layer now type {lang}"), self.time + 4.0));
+        }
+        col.note(ui, "Every letter, digit and symbol key on this layer types what it types in that layout, capitals with Shift, whatever the system is set to.");
 
         // What switches the layer on, and a way to add a key that does.
         col.y += 6.0;
