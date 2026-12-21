@@ -24,6 +24,7 @@ const HELP: &str = "Wikkey changes what the keys of a keyboard do.
   wikkey                   open the app
   wikkey --hidden          start in the background
   wikkey --check FILE      read a profile file and report problems
+  wikkey --keys            list the key names profile files use
   wikkey --version
 
 For checking the interface without a screen:
@@ -138,6 +139,16 @@ fn main() {
     }
     if args.iter().any(|a| a == "--version") {
         println!("Wikkey {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|a| a == "--keys") {
+        let flavor = if cfg!(target_os = "macos") { wikkey_core::Flavor::Mac } else { wikkey_core::Flavor::Pc };
+        for group in wikkey_core::Group::ALL {
+            println!("{}", group.title());
+            for info in wikkey_core::key::KEYS.iter().filter(|i| i.group == group) {
+                println!("  {:<22} {}", info.name, info.key.title(flavor));
+            }
+        }
         return;
     }
     if let Some(file) = after("--check") {

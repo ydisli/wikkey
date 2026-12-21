@@ -1,0 +1,31 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --workspace
+      - run: WIKKEY_SIGN=- scripts/bundle-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wikkey-macos
+          path: build/Wikkey.app
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --workspace
+      - run: cargo build --release -p wikkey-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wikkey-windows
+          path: target/release/wikkey.exe

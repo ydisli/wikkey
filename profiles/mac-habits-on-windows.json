@@ -11,11 +11,13 @@
   "shortcuts": [
     {
       "from": "alt+a",
-      "to": "ctrl+a"
+      "to": "ctrl+a",
+      "note": "Select all"
     },
     {
       "from": "alt+b",
-      "to": "ctrl+b"
+      "to": "ctrl+b",
+      "note": "Bold"
     },
     {
       "from": "alt+c",
@@ -24,51 +26,63 @@
     },
     {
       "from": "alt+f",
-      "to": "ctrl+f"
+      "to": "ctrl+f",
+      "note": "Find"
     },
     {
       "from": "alt+g",
-      "to": "ctrl+g"
+      "to": "ctrl+g",
+      "note": "Find the next"
     },
     {
       "from": "alt+i",
-      "to": "ctrl+i"
+      "to": "ctrl+i",
+      "note": "Italic"
     },
     {
       "from": "alt+k",
-      "to": "ctrl+k"
+      "to": "ctrl+k",
+      "note": "Insert a link"
     },
     {
       "from": "alt+l",
-      "to": "ctrl+l"
+      "to": "ctrl+l",
+      "note": "Address bar"
     },
     {
       "from": "alt+n",
-      "to": "ctrl+n"
+      "to": "ctrl+n",
+      "note": "New"
     },
     {
       "from": "alt+o",
-      "to": "ctrl+o"
+      "to": "ctrl+o",
+      "note": "Open"
     },
     {
       "from": "alt+p",
-      "to": "ctrl+p"
+      "to": "ctrl+p",
+      "note": "Print"
     },
     {
       "from": "alt+r",
-      "to": "ctrl+r"
+      "to": "ctrl+r",
+      "note": "Reload"
     },
     {
       "from": "alt+s",
-      "to": "ctrl+s"
+      "to": "ctrl+s",
+      "note": "Save"
     },
     {
       "from": "alt+t",
-      "to": "ctrl+t"
+      "to": "ctrl+t",
+      "note": "New tab"
     },
     {
       "from": "alt+u",
-      "to": "ctrl+u"
+      "to": "ctrl+u",
+      "note": "Underline"
     },
     {
       "from": "alt+v",
@@ -77,7 +91,8 @@
     },
     {
       "from": "alt+x",
-      "to": "ctrl+x"
+      "to": "ctrl+x",
+      "note": "Cut"
     },
     {
       "from": "alt+z",

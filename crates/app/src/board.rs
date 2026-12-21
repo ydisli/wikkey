@@ -117,8 +117,12 @@ pub fn draw_cap(ui: &mut Ui, r: Rect, extra: Option<Rect>, unit: f32, look: &Loo
         let text2 = c.text2.fade(fade);
         let has_corner = !look.corner.is_empty();
         if has_corner {
-            let size = (unit * 0.125).clamp(4.5, 8.0);
+            let mut size = (unit * 0.125).clamp(4.5, 8.0);
             let room = if look.mark.is_some() { inner.w - unit * 0.14 } else { inner.w };
+            let natural = ui.legend_width(&look.corner, size);
+            if natural > room && natural > 0.0 {
+                size = (size * room / natural).max(4.0);
+            }
             let w = ui.legend_width(&look.corner, size).min(room);
             ui.push_clip(rect(face.x, face.y, inner.x - face.x + room, face.h));
             ui.legend(rect(inner.x, inner.y, w, size * 1.4), &look.corner, size, text2, Align::Left);

@@ -1,0 +1,21 @@
+# Changes
+
+## 0.1.0
+
+First version.
+
+- Remapping engine: another key, key with modifiers, disabled keys, tap and hold, by number
+  of taps, layers (held, switched, for one key, as base), sticky modifiers, typed text,
+  macros, hold until pressed again, rapid fire, capitals for one word, keyboard lock,
+  profile switching.
+- Shortcut rules for all apps, some apps or all but some apps; combinations of keys
+  pressed together.
+- Profiles as JSON files that work on macOS and Windows; fourteen ready-made profiles,
+  five of them for moving between a Mac and a Windows PC.
+- macOS app: key editor with a drawn keyboard for ANSI, ISO and PC shapes, shortcut and
+  combination editors, options, a view to try a profile, notes, a menu bar item, an
+  on-screen keyboard, light and dark appearance.
+- Caps Lock can be tapped and held on macOS; media keys and extra mouse buttons can be
+  given other jobs.
+- Windows: window and keyboard hook code, compiled but not yet run on a Windows machine.
+- iPad: an on-screen system keyboard with boards for several languages.
