@@ -61,7 +61,15 @@ mod live {
         std::mem::take(&mut *SEEN.lock().unwrap())
     }
 
-    pub fn run() -> i32 {
+    pub const PROFILE: &str = r#"{"wikkey":1,"name":"self-test","settings":{"capture_caps_lock":false,"capture_media_keys":false},
+                "layers":[{"name":"base","keys":{"f17":"none","f18":"f19","f16":{"macro":["f19","f19"]}}}]}"#;
+
+    /// `own` false checks a running Wikkey that has the self-test profile switched on,
+    /// instead of starting a hook in this process.
+    pub fn run(own: bool) -> i32 {
+        if !own {
+            return against_app();
+        }
         for (what, ok) in wikkey_hook::probe() {
             println!("{} {what}", if ok { "ok  " } else { "FAIL" });
         }
@@ -73,10 +81,7 @@ mod live {
         let hook = Hook::new(Arc::new(|| {
             WAKES.fetch_add(1, SeqCst);
         }), &dir);
-        let profile = Profile::parse(
-            r#"{"wikkey":1,"name":"self-test","settings":{"capture_caps_lock":false,"capture_media_keys":false},
-                "layers":[{"name":"base","keys":{"f17":"none","f18":"f19","f16":{"macro":["f19","f19"]}}}]}"#,
-        )
+        let profile = Profile::parse(PROFILE)
         .expect("profile");
         hook.set_profile(profile);
         hook.set_watch(true);
@@ -136,9 +141,49 @@ mod live {
             1
         }
     }
+
+    fn against_app() -> i32 {
+        unsafe {
+            let mask = (1u64 << 10) | (1 << 11);
+            let tail = CGEventTapCreate(1, 1, 1, mask, observe, std::ptr::null_mut());
+            if tail.is_null() {
+                println!("FAIL could not create the observing tap");
+                return 1;
+            }
+            let source = CFMachPortCreateRunLoopSource(std::ptr::null(), tail, 0);
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+            CGEventTapEnable(tail, true);
+        }
+        spin(0.1);
+        take();
+        let (f16, f17, f18, f19) = (106u16, 64u16, 79u16, 80u16);
+        let mut failed = 0;
+        let mut check = |what: &str, got: Vec<(u16, bool)>, want: Vec<(u16, bool)>| {
+            let ok = got == want;
+            println!("{} {what}", if ok { "ok  " } else { "FAIL" });
+            if !ok {
+                println!("     wanted {want:?}, saw {got:?}");
+                failed += 1;
+            }
+        };
+        tap(f19);
+        check("app: an unmapped key passes through", take(), vec![(f19, true), (f19, false)]);
+        tap(f17);
+        check("app: a disabled key does nothing", take(), vec![]);
+        tap(f18);
+        check("app: a remapped key arrives as the other key", take(), vec![(f19, true), (f19, false)]);
+        tap(f16);
+        check("app: a macro sends its keys", take(), vec![(f19, true), (f19, false), (f19, true), (f19, false)]);
+        i32::from(failed != 0)
+    }
 }
 
 fn main() {
     #[cfg(target_os = "macos")]
-    std::process::exit(live::run());
+    if std::env::args().any(|a| a == "--print-profile") {
+        println!("{}", live::PROFILE);
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    std::process::exit(live::run(!std::env::args().any(|a| a == "--app")));
 }

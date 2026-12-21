@@ -104,6 +104,31 @@ fn render(args: &[String], out: &str) -> i32 {
     }
 }
 
+/// The app icon: one keycap of the app's own keyboard, drawn with its own rasteriser.
+fn icon(out: &str, size: usize) -> i32 {
+    use wikkey_ui::{legend, rect, rgb, Pixmap, Rect};
+    let mut p = Pixmap::new(size, size);
+    let s = size as f32 / 1024.0;
+    let all = Rect::EVERYTHING;
+    // The plate the switch sits in, then the skirt of the cap, then its dished top.
+    p.fill_rect(rect(100.0 * s, 100.0 * s, 824.0 * s, 824.0 * s), 186.0 * s, rgb(0x2F2D2A), all);
+    p.fill_rect(rect(172.0 * s, 160.0 * s, 680.0 * s, 704.0 * s), 96.0 * s, rgb(0xCFC8B8), all);
+    p.fill_rect(rect(212.0 * s, 182.0 * s, 600.0 * s, 580.0 * s), 72.0 * s, rgb(0xF0EBDE), all);
+    let letter = 360.0 * s;
+    let w = legend::width("W", letter);
+    legend::draw(&mut p, "W", (1024.0 * s - w) / 2.0, 472.0 * s + letter / 2.0, letter, legend::REGULAR * 1.05, rgb(0x262522), all);
+    // The mark the app puts on a key that has been changed.
+    let d = 26.0 * s;
+    p.fill_rect(rect(756.0 * s - d, 238.0 * s - d, d * 2.0, d * 2.0), d, rgb(0xC0432B), all);
+    match std::fs::write(out, p.to_png()) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{out}: {e}");
+            2
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
@@ -117,6 +142,10 @@ fn main() {
     }
     if let Some(file) = after("--check") {
         std::process::exit(check(file));
+    }
+    if let Some(out) = after("--icon") {
+        let size = after("--size").and_then(|v| v.parse().ok()).unwrap_or(1024);
+        std::process::exit(icon(out, size));
     }
     if let Some(out) = after("--render") {
         std::process::exit(render(&args, out));

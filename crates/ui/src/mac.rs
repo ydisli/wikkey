@@ -845,6 +845,9 @@ unsafe fn mouse(view: Id, event: Id, kind: u8) {
     let clicks: isize = if kind == DOWN { msg0(event, "clickCount") } else { 0 };
     let flags: usize = msg0(event, "modifierFlags");
     let Some(sh) = shell() else { return };
+    if std::env::var_os("WIKKEY_TRACE").is_some() {
+        eprintln!("mouse kind {kind} at {:.0},{:.0} busy {}", p.x, p.y, sh.busy);
+    }
     let input = &mut sh.wins[i].ui.input;
     input.mouse = pt(p.x as f32, p.y as f32);
     input.mouse_in = kind != EXIT;
@@ -1035,8 +1038,31 @@ extern "C" fn animate(_: Id, _: Sel, _: Id) {
         }
     }
 }
+/// Set by SIGTERM, SIGINT and SIGHUP so that the app quits the ordinary way, which
+/// gives it the chance to put the keyboard back as it was.
+static ASKED_TO_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "C" fn on_signal(_: i32) {
+    ASKED_TO_QUIT.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+unsafe fn watch_signals() {
+    extern "C" {
+        fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    for signum in [1, 2, 15] {
+        signal(signum, on_signal);
+    }
+}
+
 extern "C" fn tick(_: Id, _: Sel, _: Id) {
-    unsafe { with_app(|app, host| app.tick(host)) }
+    unsafe {
+        if ASKED_TO_QUIT.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            let _: () = msg1(nsapp(), "terminate:", NIL);
+            return;
+        }
+        with_app(|app, host| app.tick(host))
+    }
 }
 extern "C" fn wake(_: Id, _: Sel, _: Id) {
     unsafe { with_app(|app, host| app.woke(host)) }
@@ -1180,6 +1206,7 @@ pub fn run(app: Box<dyn App>) -> ! {
         let center: Id = msg0(ws, "notificationCenter");
         let _: () = msg4(center, "addObserver:selector:name:object:", delegate, sel("appActivated:"), nsstr("NSWorkspaceDidActivateApplicationNotification"), NIL);
 
+        watch_signals();
         let timer: Id = msg5(class("NSTimer"), "timerWithTimeInterval:target:selector:userInfo:repeats:", 0.25f64, delegate, sel("tick:"), NIL, true);
         let run_loop: Id = msg0(class("NSRunLoop"), "currentRunLoop");
         let _: () = msg2(run_loop, "addTimer:forMode:", timer, NSRunLoopCommonModes);
