@@ -568,11 +568,15 @@ impl Engine {
             Src::Key(k) => self.lookup(k),
             Src::Combo(i) => self.p.combos[i].to.clone(),
         };
+        let action = self.by_shift(action);
         let is_layer_action = matches!(
             action,
             Action::LayerHold(_) | Action::LayerToggle(_) | Action::LayerOneShot(_) | Action::LayerSwitch(_)
         );
-        if !is_layer_action {
+        // A modifier pressed after a one-shot layer goes with the key that uses the layer
+        // (an accent, then Shift and E, types a capital).
+        let is_modifier = matches!(action, Action::Key(k) if k.is_modifier()) || matches!(action, Action::Sticky(_));
+        if !is_layer_action && !is_modifier {
             self.oneshot_layer = None;
         }
         match action {
@@ -597,8 +601,20 @@ impl Engine {
         }
     }
 
+    /// The half of a with-and-without-Shift action that applies now.
+    fn by_shift(&self, action: Action) -> Action {
+        match action {
+            Action::ByShift { plain, shift } => self.by_shift(if self.held_mask() & SHIFT_KEYS != 0 { *shift } else { *plain }),
+            other => other,
+        }
+    }
+
     fn press(&mut self, src: Src, action: &Action, t: u64) -> Held {
         match action {
+            Action::ByShift { .. } => {
+                let half = self.by_shift(action.clone());
+                self.press(src, &half, t)
+            }
             Action::Transparent => match src {
                 Src::Key(k) => self.press(src, &Action::Key(k), t),
                 Src::Combo(_) => Held::Nothing,

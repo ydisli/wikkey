@@ -1255,8 +1255,13 @@ impl Wikkey {
         }
         if let Some((layout_id, lang)) = chosen {
             ui.close_popup();
-            let n = fill_layer(&mut profile, layer, &layout_id, &lang, self.fill_level == 1);
-            self.notice = Some((format!("{n} keys on this layer now type {lang}"), self.time + 4.0));
+            let (n, accents) = fill_layer(&mut profile, layer, &layout_id, &lang, self.fill_level == 1);
+            let accents = match accents.len() {
+                0 => String::new(),
+                1 => format!(", and the accent key {} types accented letters", accents[0]),
+                _ => format!(", and the accent keys {} type accented letters", accents.join(" ")),
+            };
+            self.notice = Some((format!("{n} keys on this layer now type {lang}{accents}"), self.time + 5.0));
         }
         if self.fill_level == 0 {
             col.note(ui, "Every letter, digit and symbol key on this layer types what it types in that layout, capitals with Shift, whatever the system is set to.");
@@ -1268,11 +1273,14 @@ impl Wikkey {
         col.y += 6.0;
         col.heading(ui, "Switched on by");
         let hows = ["While held", "Press to switch on and off", "For the next key only"];
+        let name_here = profile.layers[layer].name.clone();
         let how_of = |a: &Action| match a {
             Action::LayerToggle(_) | Action::LayerSwitch(_) => hows[1],
             Action::LayerOneShot(_) => hows[2],
             Action::LayerHold(_) => hows[0],
             Action::TapHold { .. } => "When held, as part of tap and hold",
+            Action::ByShift { plain, .. } if refers_to_layer(plain, &name_here) => "For the next key, pressed without Shift",
+            Action::ByShift { .. } => "For the next key, pressed with Shift",
             _ => "As one of its taps",
         };
         let mut switches: Vec<(usize, Key, String)> = Vec::new();

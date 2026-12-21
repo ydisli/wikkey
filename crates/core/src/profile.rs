@@ -20,6 +20,8 @@ pub enum Action {
     TapHold { tap: Box<Action>, hold: Box<Action>, ms: Option<u32> },
     /// One action per number of taps: first for a single tap, second for a double tap…
     TapDance(Vec<Action>),
+    /// One action as typed, another with Shift held (a dead key on one level only, say).
+    ByShift { plain: Box<Action>, shift: Box<Action> },
     LayerHold(String),
     LayerToggle(String),
     LayerOneShot(String),
@@ -540,6 +542,10 @@ impl Action {
                 hold.visit(f);
             }
             Action::TapDance(list) => list.iter().for_each(|a| a.visit(f)),
+            Action::ByShift { plain, shift } => {
+                plain.visit(f);
+                shift.visit(f);
+            }
             _ => {}
         }
     }
@@ -605,6 +611,9 @@ impl Action {
                 return Err("\"taps\" takes one to five actions".into());
             }
             return Ok(Action::TapDance(list.iter().map(Action::from_json).collect::<Result<_, _>>()?));
+        }
+        if let (Some(a), Some(b)) = (v.get("without_shift"), v.get("with_shift")) {
+            return Ok(Action::ByShift { plain: Box::new(Action::from_json(a)?), shift: Box::new(Action::from_json(b)?) });
         }
         if let Some(n) = text("layer") {
             return Ok(Action::LayerHold(n.to_string()));
@@ -678,6 +687,7 @@ impl Action {
                 Value::Obj(m)
             }
             Action::TapDance(list) => obj("taps", Value::Arr(list.iter().map(Action::to_json).collect())),
+            Action::ByShift { plain, shift } => Value::Obj(vec![("without_shift".into(), plain.to_json()), ("with_shift".into(), shift.to_json())]),
             Action::LayerHold(n) => obj("layer", Value::str(n)),
             Action::LayerToggle(n) => obj("toggle_layer", Value::str(n)),
             Action::LayerOneShot(n) => obj("oneshot_layer", Value::str(n)),
@@ -732,6 +742,7 @@ impl Action {
                 let parts: Vec<String> = list.iter().map(|a| a.describe(flavor)).collect();
                 format!("By number of taps: {}", parts.join(", "))
             }
+            Action::ByShift { plain, shift } => format!("{}. With Shift: {}", plain.describe(flavor), shift.describe(flavor)),
             Action::LayerHold(n) => format!("Layer {n} while held"),
             Action::LayerToggle(n) => format!("Layer {n} on or off"),
             Action::LayerOneShot(n) => format!("Layer {n} for one key"),

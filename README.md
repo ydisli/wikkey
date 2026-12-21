@@ -103,9 +103,13 @@ More in [docs/privacy-and-security.md](docs/privacy-and-security.md).
 Requires macOS 11 or later.
 
 ```sh
-scripts/bundle-mac.sh
-open build/Wikkey.app
+scripts/install-mac.sh
+open /Applications/Wikkey.app
 ```
+
+`scripts/install-mac.sh` builds Wikkey and puts it in Applications, where Launchpad,
+Spotlight and the Accessibility list find it. `scripts/bundle-mac.sh` only builds
+`build/Wikkey.app`.
 
 Wikkey needs the Accessibility permission to read and change key presses. It shows where
 to allow it under System Settings, Privacy & Security, Accessibility. Until then profiles

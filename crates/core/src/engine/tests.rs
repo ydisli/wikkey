@@ -497,3 +497,18 @@ fn nothing_stays_held() {
         assert!(held.iter().all(|k| t.e.sticky.contains_key(k)), "round {round}: engine holds {held:?}");
     }
 }
+
+#[test]
+fn accents_typed_with_a_one_shot_layer_and_shift() {
+    // As a language layer fills a dead key: the accent key switches on a layer of accented
+    // letters for one key; with Shift it is another accent.
+    let mut t = t(r#""layers":[
+        {"name":"Base","keys":{"f1":{"without_shift":{"oneshot_layer":"Acute"},"with_shift":{"oneshot_layer":"Grave"}}}},
+        {"name":"Acute","keys":{"e":{"text":"é","shift":"É"},"space":{"text":"´"}}},
+        {"name":"Grave","keys":{"e":{"text":"è","shift":"È"}}}]"#);
+    assert_eq!(t.tap("f1").tap("e").tap("e").got(), "text:é +e -e");
+    // Shift after the accent goes with the letter.
+    assert_eq!(t.tap("f1").down("left_shift").tap("e").up("left_shift").got(), "+left_shift text:É -left_shift");
+    assert_eq!(t.down("left_shift").tap("f1").up("left_shift").tap("e").got(), "+left_shift -left_shift text:è");
+    assert_eq!(t.tap("f1").tap("space").got(), "text:´");
+}

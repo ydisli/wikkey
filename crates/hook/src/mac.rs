@@ -1185,12 +1185,13 @@ pub fn layouts() -> Vec<(String, String)> {
     found
 }
 
-/// What each key types in the layout with this id, alone and with Shift; with `option`,
-/// what it types with Option held, alone and with Shift. Dead keys give their accent.
-/// Keys the layout leaves empty are left out.
-pub fn layout_letters(id: &str, keys: &[Key], option: bool) -> Vec<(Key, String, Option<String>)> {
+/// What each of `keys` types in the layout with this id: as it is and with Shift, or with
+/// Option held (and Shift) when `option` is set. Dead keys come back as accents, each with
+/// what every key types after it, Space included.
+pub fn layout_fill(id: &str, keys: &[Key], option: bool) -> crate::LayoutFill {
+    use crate::{Accent, LayoutFill, Typed};
     let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
-    let mut out = Vec::new();
+    let mut out = LayoutFill::default();
     unsafe {
         let wanted = CFStringCreateWithBytes(null(), id.as_ptr(), id.len() as isize, 0x0800_0100, false);
         if wanted.is_null() {
@@ -1209,22 +1210,52 @@ pub fn layout_letters(id: &str, keys: &[Key], option: bool) -> Vec<(Key, String,
             let data = TISGetInputSourceProperty(CFArrayGetValueAtIndex(list, 0), kTISPropertyUnicodeKeyLayoutData);
             if !data.is_null() {
                 let layout = CFDataGetBytePtr(data);
-                let typed = |code: u16, modifiers: u32| -> Option<String> {
-                    let mut dead = 0u32;
+                // A key pressed in dead key state `state`: what it types, and the state after.
+                let typed = |code: u16, modifiers: u32, state: u32| -> (Option<String>, u32) {
+                    let mut dead = state;
                     let mut length = 0usize;
                     let mut buf = [0u16; 8];
-                    // Action 0 is "key down", option 1 is "no dead keys".
-                    let status = UCKeyTranslate(layout, code, 0, modifiers, LMGetKbdType() as u32, 1, &mut dead, buf.len(), &mut length, buf.as_mut_ptr());
+                    // Action 0 is "key down"; option 0 lets dead keys work.
+                    let status = UCKeyTranslate(layout, code, 0, modifiers, LMGetKbdType() as u32, 0, &mut dead, buf.len(), &mut length, buf.as_mut_ptr());
                     let text = String::from_utf16_lossy(&buf[..length.min(buf.len())]);
-                    (status == 0 && length > 0 && !text.chars().any(|c| c.is_control()) && !text.trim().is_empty()).then_some(text)
+                    let ok = status == 0 && length > 0 && !text.chars().any(|c| c.is_control()) && !text.trim().is_empty();
+                    (ok.then_some(text), if status == 0 { dead } else { 0 })
                 };
+                let space = mac_code(Key::SPACE).unwrap_or(49);
+                let read_accent = |state: u32| -> Accent {
+                    let mark = typed(space, 0, state).0.unwrap_or_default();
+                    let mut after = Vec::new();
+                    for key in keys.iter().copied().chain(std::iter::once(Key::SPACE)) {
+                        let Some(code) = mac_code(key) else { continue };
+                        // The key after an accent is typed without Option.
+                        // Text out means the accent is used up (the state may keep flags of its own).
+                        let Some(plain) = typed(code, 0, state).0 else { continue };
+                        let shifted = typed(code, 2, state).0.filter(|s| *s != plain);
+                        after.push((key, plain, shifted));
+                    }
+                    Accent { mark, keys: after }
+                };
+                let mut states = Vec::new();
                 for key in keys {
                     let Some(code) = mac_code(*key) else { continue };
                     // Modifier bits for UCKeyTranslate: 2 is Shift, 8 is Option.
                     let base = if option { 8 } else { 0 };
-                    if let Some(plain) = typed(code, base) {
-                        let shifted = typed(code, base | 2).filter(|s| *s != plain);
-                        out.push((*key, plain, shifted));
+                    let mut level = |modifiers: u32| -> Option<Typed> {
+                        match typed(code, modifiers, 0) {
+                            (Some(text), _) => Some(Typed::Text(text)),
+                            (None, state) if state != 0 => Some(Typed::Accent(out.accent(&mut states, state, || read_accent(state)))),
+                            _ => None,
+                        }
+                    };
+                    let plain = level(base);
+                    let shifted = level(base | 2);
+                    match (plain, shifted) {
+                        (Some(p), s) => {
+                            let s = s.filter(|s| *s != p);
+                            out.keys.push((*key, p, s));
+                        }
+                        (None, Some(s)) => out.keys.push((*key, s, None)),
+                        (None, None) => {}
                     }
                 }
             }
@@ -1254,13 +1285,28 @@ mod tests {
         let all = layouts();
         assert!(all.len() > 20, "macOS ships many layouts, found {}", all.len());
         let greek = all.iter().find(|(id, _)| id == "com.apple.keylayout.Greek").expect("the Greek layout is installed with macOS");
-        let letters = layout_letters(&greek.0, &[Key::A, Key::from_name("1").unwrap()], false);
-        let a = letters.iter().find(|l| l.0 == Key::A).expect("Greek has a letter on A");
-        assert_eq!(a.1, "\u{3B1}");
-        assert_eq!(a.2.as_deref(), Some("\u{391}"));
-        // The Option level of the US layout: å and Å on A.
-        let us = layout_letters("com.apple.keylayout.US", &[Key::A], true);
-        assert_eq!(us.first().map(|l| (l.1.as_str(), l.2.as_deref())), Some(("\u{E5}", Some("\u{C5}"))));
+        let text = |t: &str| crate::Typed::Text(t.to_string());
+        let greek = layout_fill(&greek.0, &[Key::A, Key::from_name("1").unwrap()], false);
+        let a = greek.keys.iter().find(|l| l.0 == Key::A).expect("Greek has a letter on A");
+        assert_eq!((&a.1, &a.2), (&text("\u{3B1}"), &Some(text("\u{391}"))));
+        // The Option level of the US layout: å and Å on A; Option-E is the acute accent.
+        let e = Key::from_name("e").unwrap();
+        let us = layout_fill("com.apple.keylayout.US", &[Key::A, e], true);
+        let a = us.keys.iter().find(|l| l.0 == Key::A).unwrap();
+        assert_eq!((&a.1, &a.2), (&text("\u{E5}"), &Some(text("\u{C5}"))));
+        let on_e = us.keys.iter().find(|l| l.0 == e).unwrap();
+        let crate::Typed::Accent(i) = on_e.1 else { panic!("Option-E is a dead key: {:?}", on_e.1) };
+        let acute = &us.accents[i];
+        assert_eq!(acute.mark, "\u{B4}");
+        let after_e = acute.keys.iter().find(|l| l.0 == e).unwrap();
+        assert_eq!((after_e.1.as_str(), after_e.2.as_deref()), ("\u{E9}", Some("\u{C9}")));
+        // French: the key right of P is a dead circumflex, with Shift a dead diaeresis.
+        let bracket = Key::from_name("left_bracket").unwrap();
+        let french = layout_fill("com.apple.keylayout.French", &[bracket, e], false);
+        let key = french.keys.iter().find(|l| l.0 == bracket).unwrap();
+        let (crate::Typed::Accent(c), Some(crate::Typed::Accent(d))) = (&key.1, &key.2) else { panic!("{key:?}") };
+        let typed_after = |i: usize| french.accents[i].keys.iter().find(|l| l.0 == e).map(|l| l.1.clone());
+        assert_eq!((typed_after(*c).as_deref(), typed_after(*d).as_deref()), (Some("\u{EA}"), Some("\u{EB}")));
     }
 
     #[test]

@@ -136,14 +136,36 @@ fn a_layer_can_be_filled_with_a_language() {
     use wikkey_core::{Layer, Profile};
     let mut p = Profile::new("greek");
     p.layers.push(Layer { name: "Layer 1".into(), ..Layer::default() });
-    let n = crate::app::fill_layer(&mut p, 1, "com.apple.keylayout.Greek", "Greek", false);
+    let (n, _) = crate::app::fill_layer(&mut p, 1, "com.apple.keylayout.Greek", "Greek", false);
     assert!(n >= 40, "only {n} keys were filled");
     assert_eq!(p.layers[1].name, "Greek", "a made-up layer name gives way to the language");
     assert_eq!(p.layers[1].keys.get(&Key::A), Some(&Action::Text { plain: "\u{3B1}".into(), shift: Some("\u{391}".into()) }));
     // The Option level goes on a layer of its own, named for it.
+    let at = p.layers.len();
     p.layers.push(Layer { name: "Layer 2".into(), ..Layer::default() });
-    crate::app::fill_layer(&mut p, 2, "com.apple.keylayout.US", "U.S.", true);
-    assert_eq!(p.layers[2].name, "U.S. with Option");
-    assert_eq!(p.layers[2].keys.get(&Key::A), Some(&Action::Text { plain: "\u{E5}".into(), shift: Some("\u{C5}".into()) }));
+    let (_, accents) = crate::app::fill_layer(&mut p, at, "com.apple.keylayout.US", "U.S.", true);
+    assert_eq!(p.layers[at].name, "U.S. with Option");
+    assert_eq!(p.layers[at].keys.get(&Key::A), Some(&Action::Text { plain: "\u{E5}".into(), shift: Some("\u{C5}".into()) }));
+    // Its dead keys: Option-E switches on a layer of acute letters for the next key.
+    assert!(accents.contains(&"\u{B4}".to_string()), "{accents:?}");
+    let e = Key::from_name("e").unwrap();
+    let acute = "U.S. with Option \u{B4}";
+    // (Option-Shift-E types the accent itself.)
+    let on_e = Action::ByShift { plain: Box::new(Action::LayerOneShot(acute.into())), shift: Box::new(Action::Text { plain: "\u{B4}".into(), shift: None }) };
+    assert_eq!(p.layers[at].keys.get(&e), Some(&on_e));
+    let i = p.layer_index(acute).expect("the accent has a layer");
+    assert!(i > at);
+    assert_eq!(p.layers[i].keys.get(&e), Some(&Action::Text { plain: "\u{E9}".into(), shift: Some("\u{C9}".into()) }));
+    assert!(p.problems().is_empty(), "{:?}", p.problems());
+    // Filled again, the old accent layers give way to new ones.
+    let before = p.layers.len();
+    crate::app::fill_layer(&mut p, at, "com.apple.keylayout.US", "U.S.", true);
+    assert_eq!(p.layers.len(), before);
+    // French: the circumflex key, and the diaeresis with Shift.
+    let at = p.layers.len();
+    p.layers.push(Layer { name: "Layer 3".into(), ..Layer::default() });
+    crate::app::fill_layer(&mut p, at, "com.apple.keylayout.French", "French", false);
+    let bracket = Key::from_name("left_bracket").unwrap();
+    assert!(matches!(p.layers[at].keys.get(&bracket), Some(Action::ByShift { .. })), "{:?}", p.layers[at].keys.get(&bracket));
     assert!(p.problems().is_empty(), "{:?}", p.problems());
 }

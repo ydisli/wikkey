@@ -308,7 +308,7 @@ pub fn chord_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, r: Rect, chor
     changed
 }
 
-const ALL_KINDS: [(&str, &str); 18] = [
+const ALL_KINDS: [(&str, &str); 19] = [
     ("Unchanged", "The key does what the layer below says."),
     ("Does nothing", "The key is switched off. Pressing it has no effect at all."),
     ("Another key", "The key acts as a different key."),
@@ -327,6 +327,7 @@ const ALL_KINDS: [(&str, &str); 18] = [
     ("Next profile", "Changes to the next profile in the list."),
     ("Pause Wikkey", "All keys go back to normal. Both Shift keys and Escape together resume."),
     ("On-screen keyboard", "Shows or hides the on-screen keyboard."),
+    ("With and without Shift", "One thing as it is, another with Shift held. An accent key of a language is one."),
 ];
 
 fn kind_of(a: &Action) -> usize {
@@ -349,6 +350,7 @@ fn kind_of(a: &Action) -> usize {
         Action::NextProfile => 15,
         Action::Pause => 16,
         Action::OnScreen => 17,
+        Action::ByShift { .. } => 18,
     }
 }
 
@@ -385,7 +387,8 @@ fn make(kind: usize, from: &Action, home: Key, ed: &Ed) -> Action {
         14 => Action::Profile(ed.profiles.first().cloned().unwrap_or_default()),
         15 => Action::NextProfile,
         16 => Action::Pause,
-        _ => Action::OnScreen,
+        17 => Action::OnScreen,
+        _ => Action::ByShift { plain: Box::new(if matches!(from, Action::Transparent) { Action::Key(key) } else { from.clone() }), shift: Box::new(Action::Key(key)) },
     }
 }
 
@@ -394,7 +397,7 @@ fn make(kind: usize, from: &Action, home: Key, ed: &Ed) -> Action {
 pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Col, action: &mut Action, home: Key, nested: bool) -> bool {
     let t = ui.theme.clone();
     let mut changed = false;
-    let offered: Vec<usize> = (0..ALL_KINDS.len()).filter(|k| !nested || !matches!(k, 0 | 4 | 5)).collect();
+    let offered: Vec<usize> = (0..ALL_KINDS.len()).filter(|k| !nested || !matches!(k, 0 | 4 | 5 | 18)).collect();
     let labels: Vec<String> = offered.iter().map(|k| ALL_KINDS[*k].0.to_string()).collect();
     let kind = kind_of(action);
     let mut choice = offered.iter().position(|k| *k == kind).unwrap_or(0);
@@ -435,6 +438,16 @@ pub fn action_editor(ui: &mut Ui, pick: &mut Pick, ed: &Ed, id: Id, col: &mut Co
             }
             if let Some(v) = ms {
                 changed |= ui.number_field(id.with(5), rect(r.x + 156.0, r.y, r.w - 156.0, r.h), v, 50, 2000, 10, "ms");
+            }
+        }
+        Action::ByShift { plain, shift } => {
+            for (i, (title, half)) in [("As it is", plain), ("With Shift", shift)].into_iter().enumerate() {
+                col.break_column();
+                col.heading(ui, title);
+                let mut inner = col.indented(10.0);
+                let top = inner.y;
+                changed |= action_editor(ui, pick, ed, id.with(120 + i as u64), &mut inner, half, home, true);
+                col.rejoin(ui, inner, 10.0, top);
             }
         }
         Action::TapDance(list) => {

@@ -1142,17 +1142,87 @@ pub fn layouts() -> Vec<(String, String)> {
     }
 }
 
-/// What each key types in the layout with this id, alone and with Shift; with `option`,
-/// with AltGr held, alone and with Shift.
-pub fn layout_letters(id: &str, keys: &[Key], option: bool) -> Vec<(Key, String, Option<String>)> {
-    let Ok(raw) = usize::from_str_radix(id, 16) else { return Vec::new() };
+/// What each of `keys` types in the layout with this id (a layout handle in hex): as it is
+/// and with Shift, or with AltGr held (and Shift) when `option` is set. Dead keys come back
+/// as accents, each with what every key types after it, Space included.
+pub fn layout_fill(id: &str, keys: &[Key], option: bool) -> crate::LayoutFill {
+    use crate::{Accent, LayoutFill, Typed};
+    let mut out = LayoutFill::default();
+    let Ok(raw) = usize::from_str_radix(id, 16) else { return out };
     let layout = raw as Handle;
-    let mut out = Vec::new();
-    for key in keys {
-        unsafe {
-            if let Some(plain) = legend_in(layout, *key, false, option) {
-                let shifted = legend_in(layout, *key, true, option).filter(|s| *s != plain);
-                out.push((*key, plain, shifted));
+    // Windows keeps a dead key in the keyboard state of this thread; it is used up by the
+    // key after it, and a space clears what is left. Flag 0 lets the state change here.
+    unsafe fn press(layout: Handle, key: Key, shift: bool, alt: bool) -> (i32, String) {
+        let Some(scan) = key.info().map(|i| i.win).filter(|s| *s != 0) else { return (0, String::new()) };
+        // 3 = scan code to virtual key, telling left keys from right ones.
+        let vk = MapVirtualKeyExW(scan as u32, 3, layout);
+        if vk == 0 {
+            return (0, String::new());
+        }
+        let mut state = [0u8; 256];
+        if shift {
+            state[0x10] = 0x80;
+        }
+        if alt {
+            // AltGr is Control and Alt together.
+            state[0x11] = 0x80;
+            state[0x12] = 0x80;
+        }
+        let mut buf = [0u16; 8];
+        let count = ToUnicodeEx(vk, (scan & 0xFF) as u32, state.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 0, layout);
+        let text = if count < 0 { String::from_utf16_lossy(&buf[..1]) } else { String::from_utf16_lossy(&buf[..(count as usize).min(buf.len())]) };
+        (count, text)
+    }
+    unsafe fn clear(layout: Handle) {
+        for _ in 0..2 {
+            let mut scrap = [0u16; 8];
+            ToUnicodeEx(0x20, 0x39, [0u8; 256].as_ptr(), scrap.as_mut_ptr(), scrap.len() as i32, 0, layout);
+        }
+    }
+    let usable = |t: &str| !t.trim().is_empty() && !t.chars().any(|c| c.is_control());
+    let mut states: Vec<u32> = Vec::new();
+    // Dead keys are told apart by the accent they show; the number stands in for macOS's state.
+    let mut marks: Vec<String> = Vec::new();
+    unsafe {
+        clear(layout);
+        for key in keys {
+            let mut level = |shift: bool| -> Option<Typed> {
+                let (count, text) = press(layout, *key, shift, option);
+                if count < 0 {
+                    clear(layout);
+                    let n = marks.iter().position(|m| *m == text).unwrap_or_else(|| {
+                        marks.push(text.clone());
+                        marks.len() - 1
+                    }) as u32;
+                    let read = || {
+                        let mut after = Vec::new();
+                        for next in keys.iter().copied().chain(std::iter::once(Key::SPACE)) {
+                            let typed_after = |s: bool| {
+                                press(layout, *key, shift, option);
+                                let (count, text) = press(layout, next, s, false);
+                                clear(layout);
+                                (count > 0 && usable(&text)).then_some(text)
+                            };
+                            let Some(plain) = typed_after(false) else { continue };
+                            let shifted = typed_after(true).filter(|t| *t != plain);
+                            after.push((next, plain, shifted));
+                        }
+                        Accent { mark: text.clone(), keys: after }
+                    };
+                    Some(Typed::Accent(out.accent(&mut states, n + 1, read)))
+                } else {
+                    (count > 0 && usable(&text)).then(|| Typed::Text(text))
+                }
+            };
+            let plain = level(false);
+            let shifted = level(true);
+            match (plain, shifted) {
+                (Some(p), s) => {
+                    let s = s.filter(|s| *s != p);
+                    out.keys.push((*key, p, s));
+                }
+                (None, Some(s)) => out.keys.push((*key, s, None)),
+                (None, None) => {}
             }
         }
     }

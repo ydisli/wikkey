@@ -398,9 +398,14 @@ pub fn draw_form(ui: &mut Ui, id: Id, p: Placement, form: &Form, frame: Frame, a
 /// The colours of the marks: one per kind of thing a key can do.
 /// The ink a key is printed in when it does something else, by what it does now. Printing
 /// inks, deep enough for paper-coloured legends (chrome yellow takes black).
+///
+/// (An accent key switches on a layer named for its accent, "French ^": see [`accent_mark`].)
 pub fn ink_for(action: &Action) -> Option<Color> {
     Some(match action {
         Action::Transparent | Action::None => return None,
+        Action::ByShift { plain, shift } => return ink_for(plain).or_else(|| ink_for(shift)),
+        // An accent key of a language types letters too.
+        Action::LayerOneShot(n) if accent_mark(n).is_some() => INK_TEXT,
         Action::Key(_) | Action::Toggle(_) | Action::Turbo { .. } | Action::Sticky(_) => INK_KEY,
         Action::Chord(_) => INK_SHORTCUT,
         Action::Text { .. } => INK_TEXT,
@@ -451,6 +456,7 @@ impl LookContext<'_> {
     pub fn short(&self, action: &Action) -> String {
         match action {
             Action::Transparent | Action::None => String::new(),
+            Action::ByShift { plain, .. } => self.short(plain),
             Action::Key(k) | Action::Toggle(k) | Action::Sticky(k) => self.key(*k),
             Action::Turbo { key, .. } => self.key(*key),
             Action::Chord(c) => {
@@ -492,8 +498,15 @@ impl LookContext<'_> {
                 // One label per cap. A key that now types another key or a shortcut shows
                 // what it types; anything with more to it keeps its own name. The mark says
                 // it is changed and the key panel says how.
-                look.main = match other {
-                    Action::Key(_) | Action::Chord(_) => self.short(other),
+                // A key that is one thing with Shift and another without shows the first.
+                let shown = match other {
+                    Action::ByShift { plain, .. } => plain.as_ref(),
+                    a => a,
+                };
+                look.main = match shown {
+                    Action::Key(_) | Action::Chord(_) => self.short(shown),
+                    // An accent key shows its accent.
+                    Action::LayerOneShot(n) if accent_mark(n).is_some() => accent_mark(n).unwrap_or_default().to_string(),
                     // A key that types a letter of another language shows that letter,
                     // as its capital where Shift gives one.
                     Action::Text { plain, shift } if plain.chars().count() <= 2 => shift.clone().filter(|s| s.chars().count() <= 2).unwrap_or_else(|| plain.clone()),
@@ -587,4 +600,11 @@ pub fn draw_miniature(ui: &mut Ui, r: Rect, form: &Form, marks: &[(Key, Color)])
             ui.fill(rect(x0, y0, (x1 - x0).max(px), (y1 - y0).max(px)), 0.0, color);
         }
     }
+}
+
+/// The accent of a layer a language fill made for a dead key, "French ^" giving "^": the
+/// last word of the name, one or two marks that are not letters or digits.
+pub fn accent_mark(layer: &str) -> Option<&str> {
+    let (_, last) = layer.rsplit_once(' ')?;
+    (!last.is_empty() && last.chars().count() <= 2 && last.chars().all(|c| !c.is_alphanumeric())).then_some(last)
 }

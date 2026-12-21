@@ -27,6 +27,11 @@ First version.
   in any keyboard layout macOS ships (on Windows, the layouts added to the system),
   whatever layout is in use. The keys show the letters they type. A layout's Option
   (AltGr) level can fill a second layer, for languages with more letters than keys.
+  Dead keys work: each accent gets a layer of accented letters that its key switches on
+  for the next key, so ^ then E types ê, and with Shift Ê.
+- A key can be one thing as it is and another with Shift held.
+- A one-shot layer waits while a modifier is pressed, so Shift goes with the next key.
+- `scripts/install-mac.sh` installs Wikkey in Applications.
 - Layers are edited in their tabs: rename, duplicate, move and delete; the layer panel
   lists the keys that switch a layer on and adds one.
 - The Keys view starts with a few one-click changes, and the key panel says in words

@@ -417,27 +417,75 @@ impl Wikkey {
     }
 }
 
-/// Renames a layer everywhere it is mentioned.
 /// Fills a layer with a language: every letter, digit and symbol key types what it types
 /// in the system layout with this id, the Shift half too; with `option`, what it types
 /// with Option (AltGr) held. A layer with a made-up name ("Layer 2") is named after the
-/// language. Returns how many keys were set.
-pub(crate) fn fill_layer(p: &mut Profile, layer: usize, layout_id: &str, lang: &str, option: bool) -> usize {
+/// language. Each dead key of the layout gets a layer of its own just after this one,
+/// "French ^" say, which it switches on for the next key: that layer holds the accented
+/// letters. Returns how many keys were set and the accents made.
+pub(crate) fn fill_layer(p: &mut Profile, layer: usize, layout_id: &str, lang: &str, option: bool) -> (usize, Vec<String>) {
     let keys: Vec<Key> = wikkey_core::key::KEYS
         .iter()
         .filter(|i| matches!(i.group, wikkey_core::Group::Letter | wikkey_core::Group::Digit | wikkey_core::Group::Symbol | wikkey_core::Group::Intl))
         .map(|i| i.key)
         .collect();
-    let letters = wikkey_hook::layout_letters(layout_id, &keys, option);
-    let n = letters.len();
-    for (k, plain, shift) in letters {
-        p.layers[layer].keys.insert(k, Action::Text { plain, shift });
+    let fill = wikkey_hook::layout_fill(layout_id, &keys, option);
+
+    // The accent layers of an earlier fill go; this fill makes its own.
+    let old = p.layers[layer].name.clone();
+    let mut stale = Vec::new();
+    for a in p.layers[layer].keys.values() {
+        a.visit(&mut |a| {
+            if let Action::LayerOneShot(n) = a {
+                if n.starts_with(&format!("{old} ")) {
+                    stale.push(n.clone());
+                }
+            }
+        });
+    }
+    for name in stale {
+        if let Some(i) = p.layer_index(&name).filter(|i| *i > layer) {
+            delete_layer(p, i);
+        }
     }
     let named = if option { format!("{lang} {}", if cfg!(target_os = "macos") { "with Option" } else { "with AltGr" }) } else { lang.to_string() };
     if p.layers[layer].name.starts_with("Layer ") && p.layer_index(&named).is_none() {
         rename_layer(p, layer, &named);
     }
-    n
+    let name = p.layers[layer].name.clone();
+
+    let mut accent_names = Vec::new();
+    let mut marks = Vec::new();
+    for (i, accent) in fill.accents.iter().enumerate() {
+        let mark = if accent.mark.is_empty() { format!("accent {}", i + 1) } else { accent.mark.clone() };
+        let base = format!("{name} {mark}");
+        let unique = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base} {n}"))).find(|n| p.layer_index(n).is_none()).unwrap_or(base);
+        let mut l = wikkey_core::Layer { name: unique.clone(), ..wikkey_core::Layer::default() };
+        // Only what the accent changes: an accented letter, or the accent alone on Space.
+        // Other keys fall through and type as they are.
+        for (k, plain, shift) in accent.keys.iter().filter(|(k, plain, _)| *k == Key::SPACE || plain.chars().count() == 1) {
+            let shift = shift.clone().filter(|s| s.chars().count() == 1);
+            l.keys.insert(*k, Action::Text { plain: plain.clone(), shift });
+        }
+        p.layers.insert(layer + 1 + i, l);
+        accent_names.push(unique);
+        marks.push(mark);
+    }
+    let action = |t: &wikkey_hook::Typed| match t {
+        wikkey_hook::Typed::Text(s) => Action::Text { plain: s.clone(), shift: None },
+        wikkey_hook::Typed::Accent(i) => Action::LayerOneShot(accent_names[*i].clone()),
+    };
+    let n = fill.keys.len();
+    for (k, plain, shift) in &fill.keys {
+        let a = match (plain, shift) {
+            (wikkey_hook::Typed::Text(a), None) => Action::Text { plain: a.clone(), shift: None },
+            (wikkey_hook::Typed::Text(a), Some(wikkey_hook::Typed::Text(b))) => Action::Text { plain: a.clone(), shift: Some(b.clone()) },
+            (plain, None) => action(plain),
+            (plain, Some(shift)) => Action::ByShift { plain: Box::new(action(plain)), shift: Box::new(action(shift)) },
+        };
+        p.layers[layer].keys.insert(*k, a);
+    }
+    (n, marks)
 }
 
 /// Whether an action switches on the layer of that name, itself or in one of its halves.
@@ -446,6 +494,7 @@ pub(crate) fn refers_to_layer(a: &Action, name: &str) -> bool {
         Action::LayerHold(n) | Action::LayerToggle(n) | Action::LayerOneShot(n) | Action::LayerSwitch(n) => n.eq_ignore_ascii_case(name),
         Action::TapHold { tap, hold, .. } => refers_to_layer(tap, name) || refers_to_layer(hold, name),
         Action::TapDance(list) => list.iter().any(|x| refers_to_layer(x, name)),
+        Action::ByShift { plain, shift } => refers_to_layer(plain, name) || refers_to_layer(shift, name),
         _ => false,
     }
 }
@@ -470,6 +519,7 @@ pub(crate) fn duplicate_layer(p: &mut Profile, index: usize) -> usize {
     index + 1
 }
 
+/// Renames a layer everywhere it is mentioned.
 pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
     let old = p.layers[index].name.clone();
     p.layers[index].name = new.to_string();
@@ -485,6 +535,10 @@ pub(crate) fn rename_layer(p: &mut Profile, index: usize, new: &str) {
                 walk(hold, old, new);
             }
             Action::TapDance(list) => list.iter_mut().for_each(|x| walk(x, old, new)),
+            Action::ByShift { plain, shift } => {
+                walk(plain, old, new);
+                walk(shift, old, new);
+            }
             _ => {}
         }
     }

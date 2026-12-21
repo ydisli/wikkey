@@ -14,12 +14,50 @@ use wikkey_core::{Command, Engine, Key, KeyEvent, Mods, Output, Profile};
 #[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
 mod mac;
 #[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
-pub use mac::{hardware_form, layout_letters, layout_name, layouts, legend, probe, Hook};
+pub use mac::{hardware_form, layout_fill, layout_name, layouts, legend, probe, Hook};
 
 #[cfg(any(windows, wikkey_check_windows))]
 mod win;
 #[cfg(any(windows, wikkey_check_windows))]
-pub use win::{hardware_form, layout_letters, layout_name, layouts, legend, probe, Hook};
+pub use win::{hardware_form, layout_fill, layout_name, layouts, legend, probe, Hook};
+
+/// What a key of a keyboard layout types at one level (as it is, or with Shift).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Typed {
+    Text(String),
+    /// A dead key: it types nothing itself and changes the next key. The number is the
+    /// accent's place in [`LayoutFill::accents`].
+    Accent(usize),
+}
+
+/// What a dead key does to the key typed after it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Accent {
+    /// The accent alone, as the dead key followed by Space types it.
+    pub mark: String,
+    /// Each key with what it types after the dead key, and with Shift held.
+    pub keys: Vec<(Key, String, Option<String>)>,
+}
+
+/// What every key of a keyboard layout types, read from the system's own description.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct LayoutFill {
+    /// Each key that types something: as it is, and with Shift held when that differs.
+    pub keys: Vec<(Key, Typed, Option<Typed>)>,
+    pub accents: Vec<Accent>,
+}
+
+impl LayoutFill {
+    /// Adds the accent of dead key state `state`, once; `read` gives its mark and keys.
+    fn accent(&mut self, states: &mut Vec<u32>, state: u32, read: impl FnOnce() -> Accent) -> usize {
+        if let Some(i) = states.iter().position(|s| *s == state) {
+            return i;
+        }
+        states.push(state);
+        self.accents.push(read());
+        self.accents.len() - 1
+    }
+}
 
 /// What to do with the event that came in.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
