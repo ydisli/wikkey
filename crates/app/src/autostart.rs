@@ -1,20 +1,18 @@
 //! Opening Wikkey when the user logs in. On macOS this is a launch agent file in the
 //! user's own Library folder; on Windows a value under the user's Run key.
 
-use std::path::PathBuf;
-
-#[cfg(target_os = "macos")]
-fn agent_path() -> Option<PathBuf> {
+#[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
+fn agent_path() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/LaunchAgents/com.slipperysign.wikkey.plist"))
+    Some(std::path::PathBuf::from(home).join("Library/LaunchAgents/com.slipperysign.wikkey.plist"))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
 pub fn enabled() -> bool {
     agent_path().is_some_and(|p| p.exists())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
 pub fn set(on: bool) -> Result<(), String> {
     let path = agent_path().ok_or("The home folder is not known.")?;
     if !on {
@@ -36,37 +34,100 @@ pub fn set(on: bool) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| e.to_string())
 }
 
-#[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+/// The user's own Run key, read and written directly: no helper program is started, so no
+/// console window flashes up.
+#[cfg(any(windows, wikkey_check_windows))]
+mod run_key {
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
 
-#[cfg(windows)]
+    type Handle = *mut c_void;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegCreateKeyExW(
+            key: Handle,
+            subkey: *const u16,
+            reserved: u32,
+            class: *const u16,
+            options: u32,
+            access: u32,
+            security: *const c_void,
+            out: *mut Handle,
+            disposition: *mut u32,
+        ) -> i32;
+        fn RegQueryValueExW(key: Handle, value: *const u16, reserved: *mut u32, kind: *mut u32, data: *mut u8, size: *mut u32) -> i32;
+        fn RegSetValueExW(key: Handle, value: *const u16, reserved: u32, kind: u32, data: *const u8, size: u32) -> i32;
+        fn RegDeleteValueW(key: Handle, value: *const u16) -> i32;
+        fn RegCloseKey(key: Handle) -> i32;
+    }
+
+    const CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_QUERY_VALUE: u32 = 0x0001;
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const REG_SZ: u32 = 1;
+    const NOT_FOUND: i32 = 2;
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const NAME: &str = "Wikkey";
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// Opens the Run key, does the work and closes it again.
+    fn with_key<T>(access: u32, work: impl FnOnce(Handle) -> T) -> Result<T, i32> {
+        let mut key: Handle = null_mut();
+        let status =
+            unsafe { RegCreateKeyExW(CURRENT_USER as Handle, wide(RUN).as_ptr(), 0, null(), 0, access, null(), &mut key, null_mut()) };
+        if status != 0 {
+            return Err(status);
+        }
+        let out = work(key);
+        unsafe { RegCloseKey(key) };
+        Ok(out)
+    }
+
+    pub fn present() -> bool {
+        with_key(KEY_QUERY_VALUE, |key| unsafe { RegQueryValueExW(key, wide(NAME).as_ptr(), null_mut(), null_mut(), null_mut(), null_mut()) })
+            == Ok(0)
+    }
+
+    pub fn write(command: &str) -> Result<(), i32> {
+        let text = wide(command);
+        let status =
+            with_key(KEY_SET_VALUE, |key| unsafe { RegSetValueExW(key, wide(NAME).as_ptr(), 0, REG_SZ, text.as_ptr() as *const u8, (text.len() * 2) as u32) })?;
+        if status == 0 { Ok(()) } else { Err(status) }
+    }
+
+    pub fn remove() -> Result<(), i32> {
+        match with_key(KEY_SET_VALUE, |key| unsafe { RegDeleteValueW(key, wide(NAME).as_ptr()) })? {
+            0 | NOT_FOUND => Ok(()),
+            status => Err(status),
+        }
+    }
+}
+
+#[cfg(any(windows, wikkey_check_windows))]
 pub fn enabled() -> bool {
-    std::process::Command::new("reg").args(["query", RUN_KEY, "/v", "Wikkey"]).output().map(|o| o.status.success()).unwrap_or(false)
+    run_key::present()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, wikkey_check_windows))]
 pub fn set(on: bool) -> Result<(), String> {
-    let mut command = std::process::Command::new("reg");
-    if on {
+    let done = if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let value = format!("\"{}\" --hidden", exe.to_string_lossy());
-        command.args(["add", RUN_KEY, "/v", "Wikkey", "/t", "REG_SZ", "/d", &value, "/f"]);
+        run_key::write(&format!("\"{}\" --hidden", exe.to_string_lossy()))
     } else {
-        command.args(["delete", RUN_KEY, "/v", "Wikkey", "/f"]);
-    }
-    match command.output() {
-        Ok(o) if o.status.success() || !on => Ok(()),
-        Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
-        Err(e) => Err(e.to_string()),
-    }
+        run_key::remove()
+    };
+    done.map_err(|code| format!("Windows would not change the list of programs opened at sign-in (error {code})."))
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, wikkey_check_windows)))]
 pub fn enabled() -> bool {
     false
 }
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, wikkey_check_windows)))]
 pub fn set(_on: bool) -> Result<(), String> {
-    let _: Option<PathBuf> = None;
     Err("Opening at login is not available on this system.".into())
 }

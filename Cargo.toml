@@ -7,7 +7,6 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["The Wikkey authors"]
-repository = "https://github.com/wikkey/wikkey"
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(wikkey_check_windows)'] }

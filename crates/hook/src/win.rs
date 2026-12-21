@@ -1145,9 +1145,7 @@ pub fn hardware_form() -> Option<&'static str> {
 }
 
 /// Read-only checks of the system calls this module relies on, for the self-test.
-// The allowance can go once `lib.rs` exports `probe` for Windows as it does for macOS.
 #[doc(hidden)]
-#[allow(dead_code)]
 pub fn probe() -> Vec<(&'static str, bool)> {
     vec![
         ("reads the layout name", !layout_name().is_empty()),

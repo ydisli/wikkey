@@ -132,8 +132,24 @@ fn icon(out: &str, size: usize) -> i32 {
     }
 }
 
+/// On Windows the app is built without a console of its own. Started from one and asked
+/// for text, it writes to that one.
+#[cfg(any(windows, wikkey_check_windows))]
+fn use_the_callers_console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    // The caller's console; nothing happens if there is none.
+    unsafe { AttachConsole(u32::MAX) };
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(any(windows, wikkey_check_windows))]
+    if args.iter().any(|a| a != "--hidden") {
+        use_the_callers_console();
+    }
     let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{HELP}");

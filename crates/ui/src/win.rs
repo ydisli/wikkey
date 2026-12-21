@@ -4,8 +4,6 @@
 //! Everything here runs on the thread that called `run`. The one exception is `Waker`,
 //! which only posts a message to it.
 
-#![allow(clippy::missing_safety_doc)]
-
 use crate::canvas::{pt, rect, rgb, Color, Mask, Pixmap, Rect};
 use crate::legend;
 use crate::shell::{App, Host, Menu, MenuItem, Queries, Request, Role, Waker, WindowDesc};
@@ -974,10 +972,11 @@ fn tray_pixmap(size: usize, ink: Color) -> Pixmap {
     let unit = size as f32 / 16.0;
     let mut p = Pixmap::new(size, size);
     let all = Rect::EVERYTHING;
-    p.stroke_rect(rect(0.5 * unit, 2.5 * unit, 15.0 * unit, 11.0 * unit), 2.5 * unit, (1.1 * unit).max(1.0), ink, all);
+    // The outline lies inside its rectangle: on whole pixels it comes out sharp.
+    p.stroke_rect(rect(0.0, (2.0 * unit).round(), size as f32, (12.0 * unit).round()), 2.5 * unit, (1.1 * unit).max(1.0), ink, all);
     let letter = 5.5 * unit;
     let w = legend::width("W", letter);
-    legend::draw(&mut p, "W", size as f32 / 2.0 - w / 2.0, 10.75 * unit, letter, 0.19, ink, all);
+    legend::draw(&mut p, "W", size as f32 / 2.0 - w / 2.0, 11.0 * unit, letter, 0.19, ink, all);
     p
 }
 
@@ -1632,9 +1631,11 @@ unsafe fn apply_menus() {
         let mut entries = Vec::new();
         sh.tray.menu = make_menu(&lines(&items), true, TRAY_BASE, &mut entries);
         sh.tray.entries = entries;
-        if !sh.tray.shown {
+        if sh.tray.icon.is_null() {
             sh.tray.light = taskbar_is_light();
             sh.tray.icon = tray_icon(sh.tray.light);
+        }
+        if !sh.tray.shown {
             sh.tray.shown = notify_icon(NIM_ADD);
         }
     }
@@ -1652,7 +1653,10 @@ unsafe fn tray_icon(light_taskbar: bool) -> Handle {
     }
     let bits = bits as *mut u32;
     for (n, px) in p.data.chunks_exact(4).enumerate() {
-        *bits.add(n) = (px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32;
+        // The pixmap holds colour already multiplied by its alpha; an icon holds it plain.
+        let alpha = px[3] as u32;
+        let plain = |c: u8| (c as u32 * 255).checked_div(alpha).unwrap_or(0).min(255);
+        *bits.add(n) = alpha << 24 | plain(px[0]) << 16 | plain(px[1]) << 8 | plain(px[2]);
     }
     // The picture has its own transparency; the one-bit mask beside it stays empty. Its
     // rows are padded to whole 16-bit words.
@@ -2014,8 +2018,8 @@ unsafe fn hidden_proc(hwnd: Handle, message: u32, wparam: usize, lparam: isize) 
         WM_SETTINGCHANGE => settings_changed(),
         // The session is ending (signing out, shutting down) and it is certain.
         WM_ENDSESSION if wparam != 0 => finish(),
-        // Explorer started again and has forgotten every icon.
-        _ if message == sh.taskbar_created && sh.tray.shown => {
+        // Explorer started, or started again and has forgotten every icon.
+        _ if message == sh.taskbar_created && !sh.tray.menu.is_null() => {
             sh.tray.shown = notify_icon(NIM_ADD);
         }
         _ => return DefWindowProcW(hwnd, message, wparam, lparam),
@@ -2035,7 +2039,7 @@ unsafe fn settings_changed() {
         }
     }
     let light = taskbar_is_light();
-    if sh.tray.shown && light != sh.tray.light {
+    if !sh.tray.icon.is_null() && light != sh.tray.light {
         let old = std::mem::replace(&mut sh.tray.icon, tray_icon(light));
         sh.tray.light = light;
         notify_icon(NIM_MODIFY);

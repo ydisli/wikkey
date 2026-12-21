@@ -19,7 +19,7 @@ pub use mac::{hardware_form, layout_name, legend, probe, Hook};
 #[cfg(any(windows, wikkey_check_windows))]
 mod win;
 #[cfg(any(windows, wikkey_check_windows))]
-pub use win::{hardware_form, layout_name, legend, Hook};
+pub use win::{hardware_form, layout_name, legend, probe, Hook};
 
 /// What to do with the event that came in.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

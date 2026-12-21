@@ -1084,9 +1084,15 @@ impl Drop for Hook {
 
 // ---- what the system's layout prints on a key ----------------------------------------------
 
-/// The character the current system layout types for a key. Main thread only.
+/// The system aborts a program that asks about input sources from two threads at once.
+/// The app only asks on the main thread; this keeps everything else (tests, tools) in line.
+static INPUT_SOURCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The character the current system layout types for a key. In an app with windows, main
+/// thread only.
 pub fn legend(key: Key, shift: bool, alt: bool) -> Option<String> {
     let code = mac_code(key)?;
+    let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {
         let source = TISCopyCurrentKeyboardLayoutInputSource();
         if source.is_null() {
@@ -1114,8 +1120,10 @@ pub fn legend(key: Key, shift: bool, alt: bool) -> Option<String> {
     }
 }
 
-/// The name of the system's current keyboard layout, such as "Turkish Q". Main thread only.
+/// The name of the system's current keyboard layout, such as "Turkish Q". In an app with
+/// windows, main thread only.
 pub fn layout_name() -> String {
+    let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {
         let source = TISCopyCurrentKeyboardLayoutInputSource();
         if source.is_null() {
