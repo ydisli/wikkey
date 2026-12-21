@@ -490,7 +490,9 @@ impl Ui {
                 Align::Center => r.x + (r.w - w) / 2.0,
                 Align::Right => r.right() - w,
             };
-            self.push(Cmd::Legend(text.to_string(), x, r.y + r.h / 2.0 + size / 2.0, size, legend::REGULAR, color));
+            // Small lettering gets a slightly heavier stroke so it does not turn grey.
+            let weight = legend::REGULAR * (1.0 + ((13.0 - size) / 13.0).clamp(0.0, 0.4));
+            self.push(Cmd::Legend(text.to_string(), x, r.y + r.h / 2.0 + size / 2.0, size, weight, color));
         } else {
             self.label(r, text, size * 1.38, Weight::Regular, color, align);
         }

@@ -5,8 +5,14 @@
 pub mod canvas;
 pub mod headless;
 pub mod legend;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
 pub mod mac;
+#[cfg(all(target_os = "macos", not(wikkey_check_windows)))]
+pub use mac as platform;
+#[cfg(any(windows, wikkey_check_windows))]
+pub mod win;
+#[cfg(any(windows, wikkey_check_windows))]
+pub use win as platform;
 pub mod shell;
 pub mod ui;
 

@@ -4,6 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+description = "Wikkey: change what every key on a keyboard does"
+
+[[bin]]
+name = "wikkey"
+path = "src/main.rs"
+
+[dependencies]
+wikkey-core = { path = "../core" }
+wikkey-ui = { path = "../ui" }
+wikkey-hook = { path = "../hook" }
 
 [lints]
 workspace = true
