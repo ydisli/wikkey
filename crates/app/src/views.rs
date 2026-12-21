@@ -1199,6 +1199,13 @@ impl Wikkey {
         // types in that layout, whatever layout the system is set to.
         col.y += 6.0;
         col.heading(ui, "Fill with a language");
+        let alt = if cfg!(target_os = "macos") { "Option" } else { "AltGr" };
+        let levels = ["Letters and Shift".to_string(), format!("With {alt} held")];
+        let level_labels: Vec<&str> = levels.iter().map(String::as_str).collect();
+        let mut level = self.fill_level;
+        if ui.segmented(id.with(19), col.row(28.0), &level_labels, &mut level) {
+            self.fill_level = level;
+        }
         let r = col.row(30.0);
         let lid = id.with(20);
         let res = ui.interact(lid, r);
@@ -1248,10 +1255,14 @@ impl Wikkey {
         }
         if let Some((layout_id, lang)) = chosen {
             ui.close_popup();
-            let n = fill_layer(&mut profile, layer, &layout_id, &lang);
+            let n = fill_layer(&mut profile, layer, &layout_id, &lang, self.fill_level == 1);
             self.notice = Some((format!("{n} keys on this layer now type {lang}"), self.time + 4.0));
         }
-        col.note(ui, "Every letter, digit and symbol key on this layer types what it types in that layout, capitals with Shift, whatever the system is set to.");
+        if self.fill_level == 0 {
+            col.note(ui, "Every letter, digit and symbol key on this layer types what it types in that layout, capitals with Shift, whatever the system is set to.");
+        } else {
+            col.note(ui, &format!("Every key types what it types in that layout with {alt} held, and with {alt} and Shift. Languages with more letters than keys keep the rest there: fill one layer with each, and switch them on with different keys."));
+        }
 
         // What switches the layer on, and a way to add a key that does.
         col.y += 6.0;

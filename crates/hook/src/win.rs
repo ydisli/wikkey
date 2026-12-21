@@ -1142,15 +1142,16 @@ pub fn layouts() -> Vec<(String, String)> {
     }
 }
 
-/// What each key types in the layout with this id, alone and with Shift.
-pub fn layout_letters(id: &str, keys: &[Key]) -> Vec<(Key, String, Option<String>)> {
+/// What each key types in the layout with this id, alone and with Shift; with `option`,
+/// with AltGr held, alone and with Shift.
+pub fn layout_letters(id: &str, keys: &[Key], option: bool) -> Vec<(Key, String, Option<String>)> {
     let Ok(raw) = usize::from_str_radix(id, 16) else { return Vec::new() };
     let layout = raw as Handle;
     let mut out = Vec::new();
     for key in keys {
         unsafe {
-            if let Some(plain) = legend_in(layout, *key, false, false) {
-                let shifted = legend_in(layout, *key, true, false).filter(|s| *s != plain);
+            if let Some(plain) = legend_in(layout, *key, false, option) {
+                let shifted = legend_in(layout, *key, true, option).filter(|s| *s != plain);
                 out.push((*key, plain, shifted));
             }
         }

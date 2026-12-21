@@ -104,6 +104,8 @@ pub struct Wikkey {
     /// and what is typed in its search box.
     pub(crate) layout_list: Vec<(String, String)>,
     pub(crate) lang_search: String,
+    /// Which level of a layout a fill takes: 0 plain and Shift, 1 Option and Option-Shift.
+    pub(crate) fill_level: usize,
 }
 
 impl Wikkey {
@@ -158,6 +160,7 @@ impl Wikkey {
             asked_at: None,
             layout_list: Vec::new(),
             lang_search: String::new(),
+            fill_level: 0,
         };
         app.store.prefs.active = app.profile().name.clone();
         app.read_layout();
@@ -416,21 +419,23 @@ impl Wikkey {
 
 /// Renames a layer everywhere it is mentioned.
 /// Fills a layer with a language: every letter, digit and symbol key types what it types
-/// in the system layout with this id, the Shift half too. A layer with a made-up name
-/// ("Layer 2") is named after the language. Returns how many keys were set.
-pub(crate) fn fill_layer(p: &mut Profile, layer: usize, layout_id: &str, lang: &str) -> usize {
+/// in the system layout with this id, the Shift half too; with `option`, what it types
+/// with Option (AltGr) held. A layer with a made-up name ("Layer 2") is named after the
+/// language. Returns how many keys were set.
+pub(crate) fn fill_layer(p: &mut Profile, layer: usize, layout_id: &str, lang: &str, option: bool) -> usize {
     let keys: Vec<Key> = wikkey_core::key::KEYS
         .iter()
         .filter(|i| matches!(i.group, wikkey_core::Group::Letter | wikkey_core::Group::Digit | wikkey_core::Group::Symbol | wikkey_core::Group::Intl))
         .map(|i| i.key)
         .collect();
-    let letters = wikkey_hook::layout_letters(layout_id, &keys);
+    let letters = wikkey_hook::layout_letters(layout_id, &keys, option);
     let n = letters.len();
     for (k, plain, shift) in letters {
         p.layers[layer].keys.insert(k, Action::Text { plain, shift });
     }
-    if p.layers[layer].name.starts_with("Layer ") && p.layer_index(lang).is_none() {
-        rename_layer(p, layer, lang);
+    let named = if option { format!("{lang} {}", if cfg!(target_os = "macos") { "with Option" } else { "with AltGr" }) } else { lang.to_string() };
+    if p.layers[layer].name.starts_with("Layer ") && p.layer_index(&named).is_none() {
+        rename_layer(p, layer, &named);
     }
     n
 }

@@ -136,9 +136,14 @@ fn a_layer_can_be_filled_with_a_language() {
     use wikkey_core::{Layer, Profile};
     let mut p = Profile::new("greek");
     p.layers.push(Layer { name: "Layer 1".into(), ..Layer::default() });
-    let n = crate::app::fill_layer(&mut p, 1, "com.apple.keylayout.Greek", "Greek");
+    let n = crate::app::fill_layer(&mut p, 1, "com.apple.keylayout.Greek", "Greek", false);
     assert!(n >= 40, "only {n} keys were filled");
     assert_eq!(p.layers[1].name, "Greek", "a made-up layer name gives way to the language");
     assert_eq!(p.layers[1].keys.get(&Key::A), Some(&Action::Text { plain: "\u{3B1}".into(), shift: Some("\u{391}".into()) }));
+    // The Option level goes on a layer of its own, named for it.
+    p.layers.push(Layer { name: "Layer 2".into(), ..Layer::default() });
+    crate::app::fill_layer(&mut p, 2, "com.apple.keylayout.US", "U.S.", true);
+    assert_eq!(p.layers[2].name, "U.S. with Option");
+    assert_eq!(p.layers[2].keys.get(&Key::A), Some(&Action::Text { plain: "\u{E5}".into(), shift: Some("\u{C5}".into()) }));
     assert!(p.problems().is_empty(), "{:?}", p.problems());
 }

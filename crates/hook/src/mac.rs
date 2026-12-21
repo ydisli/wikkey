@@ -1185,9 +1185,10 @@ pub fn layouts() -> Vec<(String, String)> {
     found
 }
 
-/// What each key types in the layout with this id, alone and with Shift. Dead keys give
-/// their accent. Keys the layout leaves empty are left out.
-pub fn layout_letters(id: &str, keys: &[Key]) -> Vec<(Key, String, Option<String>)> {
+/// What each key types in the layout with this id, alone and with Shift; with `option`,
+/// what it types with Option held, alone and with Shift. Dead keys give their accent.
+/// Keys the layout leaves empty are left out.
+pub fn layout_letters(id: &str, keys: &[Key], option: bool) -> Vec<(Key, String, Option<String>)> {
     let _one_at_a_time = INPUT_SOURCES.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Vec::new();
     unsafe {
@@ -1219,8 +1220,10 @@ pub fn layout_letters(id: &str, keys: &[Key]) -> Vec<(Key, String, Option<String
                 };
                 for key in keys {
                     let Some(code) = mac_code(*key) else { continue };
-                    if let Some(plain) = typed(code, 0) {
-                        let shifted = typed(code, 2).filter(|s| *s != plain);
+                    // Modifier bits for UCKeyTranslate: 2 is Shift, 8 is Option.
+                    let base = if option { 8 } else { 0 };
+                    if let Some(plain) = typed(code, base) {
+                        let shifted = typed(code, base | 2).filter(|s| *s != plain);
                         out.push((*key, plain, shifted));
                     }
                 }
@@ -1251,10 +1254,13 @@ mod tests {
         let all = layouts();
         assert!(all.len() > 20, "macOS ships many layouts, found {}", all.len());
         let greek = all.iter().find(|(id, _)| id == "com.apple.keylayout.Greek").expect("the Greek layout is installed with macOS");
-        let letters = layout_letters(&greek.0, &[Key::A, Key::from_name("1").unwrap()]);
+        let letters = layout_letters(&greek.0, &[Key::A, Key::from_name("1").unwrap()], false);
         let a = letters.iter().find(|l| l.0 == Key::A).expect("Greek has a letter on A");
         assert_eq!(a.1, "\u{3B1}");
         assert_eq!(a.2.as_deref(), Some("\u{391}"));
+        // The Option level of the US layout: å and Å on A.
+        let us = layout_letters("com.apple.keylayout.US", &[Key::A], true);
+        assert_eq!(us.first().map(|l| (l.1.as_str(), l.2.as_deref())), Some(("\u{E5}", Some("\u{C5}"))));
     }
 
     #[test]

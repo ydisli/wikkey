@@ -25,7 +25,8 @@ First version.
   colour key under the keyboard. Four keycap colourways to choose from.
 - Fill a layer with a language: every letter, digit and symbol key types what it types
   in any keyboard layout macOS ships (on Windows, the layouts added to the system),
-  whatever layout is in use. The keys show the letters they type.
+  whatever layout is in use. The keys show the letters they type. A layout's Option
+  (AltGr) level can fill a second layer, for languages with more letters than keys.
 - Layers are edited in their tabs: rename, duplicate, move and delete; the layer panel
   lists the keys that switch a layer on and adds one.
 - The Keys view starts with a few one-click changes, and the key panel says in words
