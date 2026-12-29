@@ -145,6 +145,9 @@ const MARK: i64 = 0x57_494B_4B45;
 const FIELD_AUTOREPEAT: u32 = 8;
 const FIELD_KEYCODE: u32 = 9;
 const FIELD_USER_DATA: u32 = 42;
+/// The subtype and first data word of a "system defined" event, as `NSEvent` names them.
+const FIELD_SYSTEM_SUBTYPE: u32 = 99;
+const FIELD_SYSTEM_DATA1: u32 = 149;
 const FIELD_BUTTON: u32 = 3;
 const FIELD_CLICKS: u32 = 1;
 const FIELD_DELTA_X: u32 = 4;
@@ -422,24 +425,18 @@ unsafe fn post_media(code: i64, down: bool) {
 }
 
 /// Reads a media key out of a "system defined" event: (key code, down, repeat).
+///
+/// Reads the event's own fields. Going through `NSEvent` would hand the event to the text
+/// input system, which stops the program when Caps Lock comes by (it sends one of these
+/// too, as key 4) with a Wikkey window in front: that is allowed on the main thread only,
+/// and the event tap has a thread of its own.
 unsafe fn read_media(event: Ref) -> Option<(u16, bool, bool)> {
-    let pool = objc_autoreleasePoolPush();
-    let make: unsafe extern "C" fn(*mut c_void, Ref, Ref) -> *mut c_void = std::mem::transmute(objc_msgSend as Imp);
-    let ns = make(objc_getClass(c"NSEvent".as_ptr()), sel(c"eventWithCGEvent:"), event);
-    let mut result = None;
-    if !ns.is_null() {
-        let subtype: unsafe extern "C" fn(*mut c_void, Ref) -> i16 = std::mem::transmute(objc_msgSend as Imp);
-        if subtype(ns, sel(c"subtype")) == 8 {
-            let data: unsafe extern "C" fn(*mut c_void, Ref) -> isize = std::mem::transmute(objc_msgSend as Imp);
-            let d = data(ns, sel(c"data1"));
-            let state = (d >> 8) & 0xFF;
-            if state == 0x0A || state == 0x0B {
-                result = Some((((d >> 16) & 0xFFFF) as u16, state == 0x0A, d & 1 != 0));
-            }
-        }
+    if CGEventGetIntegerValueField(event, FIELD_SYSTEM_SUBTYPE) != 8 {
+        return None;
     }
-    objc_autoreleasePoolPop(pool);
-    result
+    let d = CGEventGetIntegerValueField(event, FIELD_SYSTEM_DATA1);
+    let state = (d >> 8) & 0xFF;
+    (state == 0x0A || state == 0x0B).then_some((((d >> 16) & 0xFFFF) as u16, state == 0x0A, d & 1 != 0))
 }
 
 unsafe fn with_hid_system<R>(f: impl FnOnce(u32) -> R) -> Option<R> {
@@ -1307,6 +1304,34 @@ mod tests {
         let (crate::Typed::Accent(c), Some(crate::Typed::Accent(d))) = (&key.1, &key.2) else { panic!("{key:?}") };
         let typed_after = |i: usize| french.accents[i].keys.iter().find(|l| l.0 == e).map(|l| l.1.clone());
         assert_eq!((typed_after(*c).as_deref(), typed_after(*d).as_deref()), (Some("\u{EA}"), Some("\u{EB}")));
+    }
+
+    /// A "system defined" event as the system sends for media keys and for Caps Lock.
+    unsafe fn system_event(subtype: i16, data1: isize) -> Ref {
+        let make: unsafe extern "C" fn(*mut c_void, Ref, usize, CGPoint, usize, f64, isize, *mut c_void, i16, isize, isize) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as Imp);
+        let get: unsafe extern "C" fn(*mut c_void, Ref) -> Ref = std::mem::transmute(objc_msgSend as Imp);
+        let event = make(
+            objc_getClass(c"NSEvent".as_ptr()),
+            sel(c"otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+            14, CGPoint::default(), 0, 0.0, 0, null_mut(), subtype, data1, -1,
+        );
+        get(event, sel(c"CGEvent"))
+    }
+
+    #[test]
+    fn media_keys_are_read_from_the_event_itself() {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            assert_eq!(read_media(system_event(8, 0x0A00)), Some((0, true, false)));
+            assert_eq!(read_media(system_event(8, (7 << 16) | 0x0A01)), Some((7, true, true)));
+            assert_eq!(read_media(system_event(8, (16 << 16) | 0x0B00)), Some((16, false, false)));
+            assert_eq!(read_media(system_event(7, 0x0A00)), None);
+            // Caps Lock sends one of these as well. It is no media key and is let through.
+            assert_eq!(read_media(system_event(8, 0x4_0A00)), Some((4, true, false)));
+            assert_eq!(Key::from_mac_media(4), None);
+            objc_autoreleasePoolPop(pool);
+        }
     }
 
     #[test]

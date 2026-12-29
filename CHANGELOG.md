@@ -36,3 +36,4 @@ First version.
   lists the keys that switch a layer on and adds one.
 - The Keys view starts with a few one-click changes, and the key panel says in words
   what the chosen key does.
+- Fixed: pressing Caps Lock with a Wikkey window in front closed the app on macOS.
